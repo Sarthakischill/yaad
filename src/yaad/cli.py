@@ -139,7 +139,7 @@ def cmd_enrich(args) -> int:
 
     library = _library(args)
     for which in args.passes:
-        n = run(library, which, whisper_size=args.whisper)
+        n = run(library, which, whisper_size=args.whisper, hd=args.hd)
         print(f"{which}: read {n} items")
     return 0
 
@@ -273,6 +273,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("enrich", help="make text in images and speech in videos searchable")
     s.add_argument("passes", nargs="+", choices=["ocr", "speech"])
     s.add_argument("--whisper", default="base", help="whisper model size (tiny, base, small)")
+    s.add_argument(
+        "--hd",
+        action="store_true",
+        help="OCR: read photo originals at 1600px instead of previews (slower, finds small text)",
+    )
     s.set_defaults(func=cmd_enrich)
 
     s = sub.add_parser("prune", help="forget files under these folders that were moved or deleted")

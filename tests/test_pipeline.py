@@ -248,3 +248,12 @@ def test_blending_a_reembedded_library(tmp_path, library_dir, encoder):
     main.add_partner(Searcher(Library(tmp_path / "db" / "copy.db"), encoder), 0.25)
     hits = main.search("blue", kind="photo", limit=1)
     assert Path(hits[0].path).name == "blue_sea.jpg"
+
+
+def test_hd_ocr_loads_originals_at_bounded_size(tmp_path):
+    from yaad.enrich import HD_EDGE, _load_for_ocr
+
+    big = make_photo(tmp_path / "big.jpg", "red", size=(4000, 3000))
+    arr = _load_for_ocr(str(big), hd=True)
+    assert max(arr.shape[:2]) == HD_EDGE and arr.shape[2] == 3
+    assert _load_for_ocr("preview.jpg", hd=False) == "preview.jpg"

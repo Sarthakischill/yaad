@@ -229,7 +229,11 @@ class Library:
         return self.db.execute("SELECT media_id, source, pos, t0, t1, body FROM texts").fetchall()
 
     def set_texts(
-        self, media_id: str, source: str, rows: list[tuple[int, float | None, float | None, str]]
+        self,
+        media_id: str,
+        source: str,
+        rows: list[tuple[int, float | None, float | None, str]],
+        pass_name: str | None = None,
     ) -> None:
         with self.lock, self.db:
             self.db.execute("DELETE FROM texts WHERE media_id=? AND source=?", (media_id, source))
@@ -237,7 +241,8 @@ class Library:
                 "INSERT INTO texts VALUES (?, ?, ?, ?, ?, ?)",
                 [(media_id, source, p, t0, t1, body) for p, t0, t1, body in rows if body.strip()],
             )
-            self.db.execute("INSERT OR IGNORE INTO passes VALUES (?, ?)", (media_id, source))
+            for name in {source, pass_name or source}:
+                self.db.execute("INSERT OR IGNORE INTO passes VALUES (?, ?)", (media_id, name))
 
     def pending_pass(self, name: str, kind: str | None = None) -> list[str]:
         query = "SELECT id FROM media WHERE id NOT IN (SELECT media_id FROM passes WHERE pass=?)"
