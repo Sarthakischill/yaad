@@ -73,6 +73,15 @@ CREATE TABLE IF NOT EXISTS tags (
 );
 CREATE INDEX IF NOT EXISTS tags_label ON tags(label);
 
+-- Vectors from companion models, aligned with frames (e.g. CLIP next to SigLIP 2).
+CREATE TABLE IF NOT EXISTS extra_vectors (
+    model TEXT NOT NULL,
+    media_id TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
+    pos INTEGER NOT NULL,
+    vec BLOB NOT NULL,
+    PRIMARY KEY (model, media_id, pos)
+);
+
 CREATE TABLE IF NOT EXISTS errors (
     path TEXT PRIMARY KEY,
     reason TEXT,
@@ -154,6 +163,7 @@ class Library:
                 (media_id, kind, *values),
             )
             self.db.execute("DELETE FROM frames WHERE media_id=?", (media_id,))
+            self.db.execute("DELETE FROM extra_vectors WHERE media_id=?", (media_id,))
             self.db.executemany(
                 "INSERT INTO frames VALUES (?, ?, ?, ?)",
                 [(media_id, pos, t, vec.astype(np.float32).tobytes()) for pos, t, vec in frames],
@@ -196,6 +206,47 @@ class Library:
         t = np.array([r[2] for r in rows], dtype=np.float32)
         mat = np.frombuffer(b"".join(r[3] for r in rows), dtype=np.float32).reshape(len(rows), -1)
         return ids, pos, t, mat
+
+    # ------------------------------------------------------------ companion models
+    def companions(self) -> list[dict]:
+        """Companion models blended into search: [{model, weight, other_language_weight}]."""
+        raw = self.get_meta("companions")
+        return json.loads(raw) if raw else []
+
+    def set_companion(
+        self, model_id: str, weight: float, other_language_weight: float | None = None
+    ) -> None:
+        entries = [c for c in self.companions() if c["model"] != model_id]
+        entries.append(
+            {"model": model_id, "weight": weight, "other_language_weight": other_language_weight}
+        )
+        self.set_meta("companions", json.dumps(entries))
+
+    def add_extra_vectors(self, model_id: str, rows: list[tuple[str, int, np.ndarray]]) -> None:
+        with self.lock, self.db:
+            self.db.executemany(
+                "INSERT OR REPLACE INTO extra_vectors VALUES (?, ?, ?, ?)",
+                [(model_id, m, p, v.astype(np.float32).tobytes()) for m, p, v in rows],
+            )
+
+    def missing_extra(self, model_id: str) -> list[tuple[str, int]]:
+        """Frames that don't have a vector from this companion model yet."""
+        return self.db.execute(
+            "SELECT f.media_id, f.pos FROM frames f LEFT JOIN extra_vectors e "
+            "ON e.model=? AND e.media_id=f.media_id AND e.pos=f.pos "
+            "WHERE e.media_id IS NULL ORDER BY f.media_id, f.pos",
+            (model_id,),
+        ).fetchall()
+
+    def extra_matrix(self, model_id: str) -> tuple[list[str], np.ndarray, np.ndarray]:
+        rows = self.db.execute(
+            "SELECT media_id, pos, vec FROM extra_vectors WHERE model=? ORDER BY media_id, pos",
+            (model_id,),
+        ).fetchall()
+        if not rows:
+            return [], np.zeros(0, np.int32), np.zeros((0, 0), np.float32)
+        mat = np.frombuffer(b"".join(r[2] for r in rows), dtype=np.float32).reshape(len(rows), -1)
+        return [r[0] for r in rows], np.array([r[1] for r in rows], dtype=np.int32), mat
 
     def media(self, media_id: str) -> dict | None:
         row = self.db.execute("SELECT * FROM media WHERE id=?", (media_id,)).fetchone()

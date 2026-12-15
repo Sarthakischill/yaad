@@ -7,6 +7,7 @@ Scores combine visual similarity (CLIP) with matches in text found inside the me
 from __future__ import annotations
 
 import re
+import sys
 import threading
 import unicodedata
 from dataclasses import asdict, dataclass, field
@@ -123,9 +124,15 @@ class Hit:
 class Searcher:
     """Holds the library's vectors in memory. Cheap to query, reload after indexing."""
 
-    def __init__(self, library: Library, encoder: Encoder):
+    def __init__(
+        self,
+        library: Library,
+        encoder: Encoder,
+        companion_encoders: dict[str, Encoder] | None = None,
+    ):
         self.library = library
         self.encoder = encoder
+        self.companion_encoders = companion_encoders or {}
         self._lock = threading.Lock()
         self.partners: list[tuple[Searcher, float, str, float | None]] = []
         self.reload()
@@ -147,11 +154,41 @@ class Searcher:
             for media_id, p, tt in zip(ids, pos.tolist(), t.tolist(), strict=True):
                 self.frame_times.setdefault(media_id, []).append((p, tt))
             # media id -> [(source, pos, t0, body, normalized body)]
+            self.builtin = self._load_companions()
             self.texts: dict[str, list[tuple[str, int, float | None, str, str]]] = {}
             for row in self.library.texts():
                 self.texts.setdefault(row["media_id"], []).append(
                     (row["source"], row["pos"], row["t0"], row["body"], norm(row["body"]))
                 )
+
+    def _load_companions(self) -> list[tuple[Searcher, float, str, float | None]]:
+        """Companion models stored in the library (see `yaad add-model`), ready to blend."""
+        out = []
+        for entry in self.library.companions():
+            ids, pos, mat = self.library.extra_matrix(entry["model"])
+            if (
+                len(ids) != len(self.ids)
+                or list(ids) != list(self.ids)
+                or not np.array_equal(pos, self.pos)
+            ):
+                print(
+                    f"Note: {entry['model']} vectors are incomplete; run "
+                    f"`yaad add-model {entry['model']}` to finish them. Not blending it for now.",
+                    file=sys.stderr,
+                )
+                continue
+            encoder = self.companion_encoders.get(entry["model"])
+            if encoder is None:
+                from yaad.model import get_encoder
+
+                encoder = get_encoder(entry["model"])
+            twin = Searcher.__new__(Searcher)
+            twin.library, twin.encoder, twin.companion_encoders = self.library, encoder, {}
+            twin.ids, twin.pos, twin.t, twin.mat = self.ids, self.pos, self.t, mat
+            twin.frame_counts, twin.partners, twin.builtin = self.frame_counts, [], []
+            twin._lock = threading.Lock()
+            out.append((twin, float(entry["weight"]), "frame", entry.get("other_language_weight")))
+        return out
 
     def __len__(self) -> int:
         return len(self.kinds)
@@ -269,7 +306,7 @@ class Searcher:
             z = self._frame_z(*args)
             item_partners = []
             english = looks_english(query or "")
-            for partner, weight, mode, other_language_weight in self.partners:
+            for partner, weight, mode, other_language_weight in [*self.builtin, *self.partners]:
                 if not english and other_language_weight is not None and not like:
                     weight = other_language_weight
                 if weight == 0:

@@ -77,3 +77,35 @@ def reembed(
             say(f"  {done}/{len(frames)} frames ({rate:.1f}/s)")
             last = time.monotonic()
     return done
+
+
+def add_model(
+    library: Library,
+    encoder: Encoder,
+    weight: float = 0.5,
+    other_language_weight: float | None = None,
+    batch: int = 32,
+    progress: Callable[[str], None] | None = None,
+) -> int:
+    """Add a companion model to a library: encode its previews and blend it into search.
+
+    Only frames that don't have this model's vector yet are encoded, so it is safe to rerun.
+    """
+    say = progress or (lambda msg: print(msg, file=sys.stderr, flush=True))
+    if encoder.id == library.get_meta("model"):
+        raise SystemExit("That is already this library's main model.")
+    thumbs = thumbs_dir(library.path)
+    todo = library.missing_extra(encoder.id)
+    say(f"Encoding {len(todo)} frames with {encoder.id}...")
+    for i in range(0, len(todo), batch):
+        chunk = todo[i : i + batch]
+        pixels = []
+        for media_id, pos in chunk:
+            with Image.open(thumbs / f"{media_id}_{pos}.jpg") as im:
+                pixels.append(encoder.prepare(im))
+        vectors = encoder.encode_images(np.stack(pixels))
+        library.add_extra_vectors(
+            encoder.id, [(m, p, v) for (m, p), v in zip(chunk, vectors, strict=True)]
+        )
+    library.set_companion(encoder.id, weight, other_language_weight)
+    return len(todo)

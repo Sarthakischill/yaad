@@ -299,3 +299,53 @@ def test_language_aware_blend_uses_primary_only_for_non_english(tmp_path, librar
     )
     assert main.search("blue é", kind="photo", limit=1)[0].path.endswith("blue_sea.jpg")
     assert main.search("blue", kind="photo", limit=1)[0].path.endswith("blue_sea.jpg")
+
+
+class _Other:
+    """A second fake model with a different id, standing in for CLIP next to SigLIP."""
+
+    def __init__(self, base):
+        self._base = base
+        self.id = "fake-rgb-companion"
+        self.dim = base.dim
+        self.input_shape = base.input_shape
+
+    def prepare(self, image):
+        return self._base.prepare(image)
+
+    def encode_images(self, pixels):
+        return self._base.encode_images(pixels)
+
+    def encode_text(self, text):
+        return self._base.encode_text(text)
+
+
+def test_companion_model_in_one_library(tmp_path, library_dir, encoder):
+    from yaad.reembed import add_model
+
+    other = _Other(encoder)
+    lib = build(tmp_path, [library_dir], encoder)
+    assert add_model(lib, other, 0.5) == lib.stats()["frames"]
+    assert add_model(lib, other, 0.5) == 0  # nothing left to do
+    s = Searcher(lib, encoder, companion_encoders={other.id: other})
+    assert len(s.builtin) == 1
+    blue = s.search("blue", kind="video", limit=1)[0]
+    assert blue.t >= 1.5
+
+
+def test_indexing_with_a_companion_stores_aligned_vectors(tmp_path, library_dir, encoder):
+    other = _Other(encoder)
+    lib = Library(tmp_path / "db" / "library.db")
+    lib.set_companion(other.id, 0.5)
+    index(
+        lib, [library_dir], encoder, companions=[other], progress=lambda _m: None, processes=False
+    )
+    assert lib.missing_extra(other.id) == []
+    s = Searcher(lib, encoder, companion_encoders={other.id: other})
+    assert len(s.builtin) == 1
+    # an incomplete companion is skipped rather than blended wrongly
+    lib.db.execute(
+        "DELETE FROM extra_vectors WHERE rowid IN (SELECT rowid FROM extra_vectors LIMIT 1)"
+    )
+    lib.db.commit()
+    assert Searcher(lib, encoder, companion_encoders={other.id: other}).builtin == []

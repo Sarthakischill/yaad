@@ -42,16 +42,24 @@ def cmd_index(args) -> int:
         if not root.expanduser().exists():
             raise SystemExit(f"Not found: {root}")
     library = _library(args)
+    companions = _companions(args, library)
     report = index(
         library,
         roots,
         _encoder(args, library),
+        companions=companions,
         workers=args.workers,
         limit=args.limit,
         source=args.source,
         live_clips=args.live_clips,
         exclude=args.exclude,
     )
+    if companions:
+        from yaad.reembed import add_model
+
+        for comp in companions:  # cover items indexed before the companion was added
+            entry = next(c for c in library.companions() if c["model"] == comp.id)
+            add_model(library, comp, entry["weight"], entry.get("other_language_weight"))
     if args.prune:
         removed = library.prune(roots)
         if removed:
@@ -71,6 +79,16 @@ def cmd_index(args) -> int:
     if report.failed and not (report.indexed or report.unchanged or report.duplicates):
         return 1  # nothing could be read at all
     return 0
+
+
+def _companions(args, library):
+    """Encoders for the library's companion models, plus any new --also models."""
+    from yaad.model import get_encoder, spec_for
+
+    for name in getattr(args, "also", []) or []:
+        if not any(c["model"] == spec_for(name).id for c in library.companions()):
+            library.set_companion(spec_for(name).id, 0.5)
+    return [get_encoder(c["model"]) for c in library.companions()]
 
 
 def _fmt_time(seconds: float) -> str:
@@ -172,6 +190,17 @@ def cmd_prune(args) -> int:
     return 0
 
 
+def cmd_add_model(args) -> int:
+    from yaad.model import get_encoder
+    from yaad.reembed import add_model
+
+    library = _library(args)
+    encoder = get_encoder(args.name)
+    n = add_model(library, encoder, args.weight, args.other_language_weight)
+    print(f"Added {encoder.id}: {n} frames encoded; search now blends it in at {args.weight}.")
+    return 0
+
+
 def cmd_reembed(args) -> int:
     from yaad.model import get_encoder
     from yaad.reembed import reembed
@@ -237,6 +266,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="label these files with who they came from, e.g. a friend's name",
     )
     s.add_argument(
+        "--also",
+        action="append",
+        default=[],
+        metavar="MODEL",
+        help="also encode with this companion model and blend it into search, e.g. clip",
+    )
+    s.add_argument(
         "--exclude",
         action="append",
         default=[],
@@ -293,6 +329,18 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("prune", help="forget files under these folders that were moved or deleted")
     s.add_argument("folders", nargs="+")
     s.set_defaults(func=cmd_prune)
+
+    s = sub.add_parser(
+        "add-model", help="add a second model to this library and blend it into search"
+    )
+    s.add_argument("name", help="e.g. clip")
+    s.add_argument("--weight", type=float, default=0.5, help="share of the score (default 0.5)")
+    s.add_argument(
+        "--other-language-weight",
+        type=float,
+        help="weight for queries that aren't plain English (e.g. 0 for an English-only model)",
+    )
+    s.set_defaults(func=cmd_add_model)
 
     s = sub.add_parser(
         "reembed", help="copy this library to another model, re-encoding the stored previews"

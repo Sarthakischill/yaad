@@ -46,15 +46,16 @@ def _prepare(path: Path) -> tuple[Path, int, int]:
     return path, st.st_size, st.st_mtime_ns
 
 
-def _read(path: str, media_id: str, thumbs: str, size: int, crop: bool):
-    """Runs in a worker process: decode, save previews, return model-ready pixels."""
+def _read(path: str, media_id: str, thumbs: str, shapes: list[tuple[int, bool]]):
+    """Runs in a worker process: decode, save previews, return pixels for each model shape."""
     item = media.read(Path(path))
-    frames, pixels = [], []
+    frames, pixels = [], [[] for _ in shapes]
     for frame in item.frames:
         frame.image.save(Path(thumbs) / f"{media_id}_{frame.pos}.jpg", quality=82, optimize=True)
-        pixels.append(media.prepare_pixels(frame.image, size, crop))
+        for i, (size, crop) in enumerate(shapes):
+            pixels[i].append(media.prepare_pixels(frame.image, size, crop))
         frames.append((frame.pos, frame.t))
-    return item.kind, item.meta, frames, np.stack(pixels)
+    return item.kind, item.meta, frames, [np.stack(px) for px in pixels]
 
 
 def index(
@@ -68,6 +69,7 @@ def index(
     live_clips: bool = False,
     processes: bool = True,
     exclude: Iterable[str] = (),
+    companions: Iterable[Encoder] = (),
 ) -> Report:
     started = time.monotonic()
     say = progress or (lambda msg: print(msg, file=sys.stderr, flush=True))
@@ -118,14 +120,15 @@ def index(
     #    embed in the main process in batches across items.
     cpu = os.cpu_count() or 4
     workers = workers or max(2, min(8, cpu // 2))
-    size, crop = encoder.input_shape
+    encoders = [encoder, *companions]
+    shapes = [e.input_shape for e in encoders]
     pool_cls = ProcessPoolExecutor if processes else ThreadPoolExecutor
     pending: deque[tuple[_Job, Future]] = deque()
-    batch = _Batch(library, encoder, report, source)
+    batch = _Batch(library, encoders, report, source)
     last_note = time.monotonic()
     with pool_cls(workers) as pool:
         for job in todo:
-            future = pool.submit(_read, str(job.path), job.media_id, str(thumbs), size, crop)
+            future = pool.submit(_read, str(job.path), job.media_id, str(thumbs), shapes)
             pending.append((job, future))
             while len(pending) >= workers * 4 or (pending and pending[0][1].done()):
                 batch.add(*pending.popleft())
@@ -150,9 +153,9 @@ class _Batch:
 
     SIZE = 32
 
-    def __init__(self, library: Library, encoder: Encoder, report: Report, source: str | None):
-        self.library, self.encoder, self.report, self.source = library, encoder, report, source
-        self.items: list[tuple[_Job, str, dict, list[tuple[int, float]], np.ndarray]] = []
+    def __init__(self, library: Library, encoders: list[Encoder], report: Report, source):
+        self.library, self.encoders, self.report, self.source = library, encoders, report, source
+        self.items: list[tuple[_Job, str, dict, list[tuple[int, float]], list[np.ndarray]]] = []
         self.frames = 0
 
     def add(self, job: _Job, future: Future) -> None:
@@ -170,16 +173,22 @@ class _Batch:
     def flush(self) -> None:
         if not self.items:
             return
-        pixels = np.concatenate([it[4] for it in self.items])
-        vectors = np.concatenate(
-            [
-                self.encoder.encode_images(pixels[i : i + self.SIZE])
-                for i in range(0, len(pixels), self.SIZE)
-            ]
-        )
+        per_model = []
+        for k, enc in enumerate(self.encoders):
+            pixels = np.concatenate([it[4][k] for it in self.items])
+            per_model.append(
+                np.concatenate(
+                    [
+                        enc.encode_images(pixels[i : i + self.SIZE])
+                        for i in range(0, len(pixels), self.SIZE)
+                    ]
+                )
+            )
+        vectors = per_model[0]
         offset = 0
         for job, kind, meta, frames, _px in self.items:
             vecs = vectors[offset : offset + len(frames)]
+            extras = [m[offset : offset + len(frames)] for m in per_model[1:]]
             offset += len(frames)
             self.library.add_media(
                 job.media_id,
@@ -191,5 +200,10 @@ class _Batch:
                 job.mtime_ns,
                 self.source,
             )
+            for enc, evecs in zip(self.encoders[1:], extras, strict=True):
+                self.library.add_extra_vectors(
+                    enc.id,
+                    [(job.media_id, pos, v) for (pos, _t), v in zip(frames, evecs, strict=True)],
+                )
             self.report.indexed += 1
         self.items, self.frames = [], 0
