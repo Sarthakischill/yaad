@@ -93,10 +93,10 @@ yaad search street food --after 2026-12-01 --from Sam
 
 | Command | What it does |
 | --- | --- |
-| `yaad index <folders…>` | Add photos and videos. `--from NAME` labels them, `--exclude PATTERN` skips paths, `--prune` forgets deleted files, `--live-clips` keeps Live Photo motion clips. |
+| `yaad index <folders…>` | Add photos and videos. New libraries store SigLIP 2 and CLIP and blend them (`--solo` for SigLIP only). `--from NAME` labels them, `--exclude PATTERN` skips paths, `--prune` forgets deleted files, `--live-clips` keeps Live Photo motion clips. |
 | `yaad search <words…>` | Search from the terminal. Filters: `--kind photo\|video`, `--tag`, `--from`, `--after/--before YYYY-MM-DD`, `--like ID`, `--json`. |
 | `yaad serve` | The search page, on `127.0.0.1:7860` by default. |
-| `yaad enrich ocr speech` | Read text in images (`[ocr]` extra) and transcribe videos (`[speech]` extra). `--hd` reads photo originals at 1600px to find small text (slower). Safe to interrupt. |
+| `yaad enrich ocr speech` | Read text in images (`[ocr]` extra) and transcribe videos (`[speech]` extra). Photos are read at 1600px from the originals to catch small text; `--fast` uses previews. Safe to interrupt. |
 | `yaad tag` | Recompute automatic categories after editing [`tags.py`](src/yaad/tags.py). |
 | `yaad stats [--errors]` | What's in the library and what failed. |
 | `yaad model --list` | Available models: `siglip2` (default), `siglip2-large`, `siglip2-so400m`, `clip`. |
@@ -106,7 +106,7 @@ yaad search street food --after 2026-12-01 --from Sam
 
 | Command | What it does |
 | --- | --- |
-| `yaad add-model clip` / `index --also clip` | Store a second model's vectors in the same library and blend both into every search. |
+| `yaad add-model clip` | Add the CLIP companion to a library made before it was the default (or with `--solo`). |
 | `yaad reembed --to MODEL --out NEW.db` | Copy a library onto another model by re-encoding its previews, without re-reading originals. |
 | `yaad search --blend OTHER.db[:W[:W2]]` | Blend in a separate library built with `reembed`; `W2` applies to queries that aren't plain English. |
 
@@ -149,12 +149,22 @@ even when several libraries share a folder.
 Honest notes from testing on a real 5,700-item trip library:
 
 - **It's good, not magic.** We measured it on one private trip library (about 5,700 photos and
-  videos) with 40 realistic held-out queries, counting how many of each query's top 10 results a
-  person judged relevant. Empty slots counted as misses. With the default settings, 184 of the
-  400 slots were relevant (46%); speech queries were scored against an earlier fixed set of
-  transcripts. One library is a small sample, so treat this as a rough guide. Clear scenes such as
-  waterfalls, night streets, groups of people and sunsets work well. Small or rare things, vague
-  moods, and the difference between similar activities are much weaker.
+  videos) with 40 realistic queries that weren't used for tuning. An AI reviewer looked at each
+  query's top 10 results (zooming into signs where needed) and judged which were relevant; empty
+  slots counted as misses. With the default settings:
+
+  | | Before blending | Default (SigLIP 2 + CLIP, HD text) |
+  | --- | --- | --- |
+  | A relevant result in the top 10 | 34 of 40 | **35 of 40 (87.5%)** |
+  | Correct first result | 25 of 40 | **28 of 40** |
+  | Relevant slots among all top-10s | 194 of 400 | **234 of 400 (58.5%)** |
+
+  Treat this as a rough guide: it is one library, the queries had been looked at in earlier
+  rounds, and the judgments came from an AI reviewer, not people. Clear scenes such as
+  waterfalls, night streets, groups of people and sunsets work well. Rare things, vague moods and
+  the difference between similar activities are weaker. Searches in other languages work, but the
+  English-trained CLIP half helps them less; on this test multilingual queries did slightly worse
+  with the blend (56 vs 61 relevant slots). Use `--solo` for a SigLIP-only library.
 - **Videos are searched through still keyframes.** Scenes and objects work. Actions that only show
   up as movement are harder, and a hit opens the video at the keyframe, not at an exact second.
 - **Text reading (OCR) works best on Latin script.** Vietnamese accents can be dropped, and
@@ -177,18 +187,21 @@ library**, with no password. Only do that on a network you trust.
 ## Performance
 
 Measured on a real trip library: 4,841 photos (mostly HEIC) and 904 videos (mostly 4K HEVC),
-on a MacBook Pro with an Apple M5 Pro and 24 GB of memory, CPU only, with the default SigLIP 2 model.
+on a MacBook Pro with an Apple M5 Pro and 24 GB of memory, CPU only.
 
 | | |
 | --- | --- |
-| Indexing | 5,745 items in 13.5 minutes (7.1 items/s), 0 failures |
+| Indexing with SigLIP 2 alone | 5,745 items in 13.5 minutes (7.1 items/s), 0 failures |
+| Adding CLIP (the default blend) | its 9,809 frames took about a minute to encode on their own; on a small photo-only set, default indexing took 9.5 s vs 7.7 s with `--solo` (+22%) |
 | Searchable frames | 9,809 (one per photo, about 5.5 per video) |
-| Search | about 31 ms per query, after a one-time 1 s model load |
-| Library size | 42 MB database + 483 MB of previews |
+| Search | 61 ms at the 95th percentile for a new query, with both models loaded |
+| Memory while searching | about 1.15 GB peak |
+| `enrich ocr` (HD, photo originals at 1600 px) | about 12 minutes for 5,745 items while other jobs shared the CPU; `--fast` reads the previews instead and is several times quicker |
+| Library size | about 60 MB for the database with both models (new libraries) + 483 MB of previews |
 
 Video is the slow part of indexing; photo-only folders go much faster. The optional larger models
 are slower: on the same 141 photos, `siglip2` indexed 40 items/s and `siglip2-so400m` 8 items/s.
-Their accuracy hasn't been measured here yet.
+In our tests `siglip2-large` didn't search more accurately enough to justify its cost.
 
 ## Roadmap
 
