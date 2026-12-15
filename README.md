@@ -30,8 +30,9 @@ yaad is running at http://127.0.0.1:7860
 
 <p align="center">
   <img src="docs/screenshot.jpg" alt="yaad's search page showing results for “street food at night”" width="900"><br>
-  <sub>The search page, using public-domain (CC0) photos from Openverse.
-  Recreate it with <a href="docs/demo/fetch_demo.py"><code>docs/demo/fetch_demo.py</code></a>.</sub>
+  <sub>The search page, using public-domain (CC0) photos from Openverse. Try it with
+  <a href="docs/demo/fetch_demo.py"><code>docs/demo/fetch_demo.py</code></a>; Openverse results
+  change over time, so your demo set and results will differ a little.</sub>
 </p>
 
 ## What it does
@@ -66,13 +67,17 @@ pipx install "yaad-search[all] @ git+https://github.com/Sarthakischill/yaad"
 pip install "yaad-search @ git+https://github.com/Sarthakischill/yaad"
 ```
 
-The search model downloads once on first use (about 410 MB, checked against a SHA-256 hash).
-The speech extra downloads its own whisper model (about 140 MB) the first time you run
-`yaad enrich speech`. After that, yaad works without an internet connection.
+The first `yaad index` downloads two search models once, about **566 MB** in total: SigLIP 2
+(about 410 MB) and CLIP (about 156 MB), each checked against a SHA-256 hash. `yaad index --solo`
+uses SigLIP 2 alone (smaller and faster, a little less accurate in English). The speech extra
+downloads its own whisper model (about 140 MB) the first time you run `yaad enrich speech`.
+After that, yaad works without an internet connection.
 
-**Offline machines:** run `yaad model siglip2` on a connected computer, copy the folder it prints
-(under `~/.cache/yaad/models/`) to the offline one, then run
-`yaad model siglip2 --install-from <that folder>` there. Every file is verified before use.
+**Offline machines:** on a connected computer run `yaad model siglip2` and `yaad model clip`,
+copy the two folders they print (under `~/.cache/yaad/models/`) to the offline one, then run
+`yaad model siglip2 --install-from <folder>` and `yaad model clip --install-from <folder>` there.
+Every file is verified before use. If a model is missing, `yaad index` stops before creating or
+changing the library.
 
 ## Use
 
@@ -178,6 +183,9 @@ Honest notes from testing on a real 5,700-item trip library:
 ## Privacy
 
 yaad has no accounts, no telemetry and no network calls after the one-time model downloads.
+Nothing is uploaded automatically. The one exception you control: the search page's **Map**
+button opens OpenStreetMap in your browser, which sends that photo's coordinates to
+openstreetmap.org when you click it.
 
 By default the web page listens on `127.0.0.1`, so only your own computer can open it. It serves
 your original files to your browser so videos can play. If you pass `--host 0.0.0.0` (or another

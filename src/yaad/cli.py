@@ -41,20 +41,43 @@ def cmd_index(args) -> int:
     for root in roots:  # check before creating or opening the library
         if not root.expanduser().exists():
             raise SystemExit(f"Not found: {root}")
-    new_companions = _check_also(args)  # validate before creating or changing anything
-    db_path = Path(args.db).expanduser() if args.db else default_db()
-    is_new = not db_path.exists()
-    library = _library(args)
-    if is_new and not args.solo and not new_companions:
-        from yaad.model import DEFAULT_COMPANION, DEFAULT_MODEL, spec_for
+    from yaad.model import DEFAULT_COMPANION, DEFAULT_MODEL, get_encoder, spec_for
 
-        if _encoder(args, library).id == spec_for(DEFAULT_MODEL).id:
-            new_companions = [spec_for(DEFAULT_COMPANION).id]  # the measured best default
-    companions = _companions(library, new_companions)
+    # Work out every model this run needs and load them all *before* creating or changing
+    # the library, so a missing download (e.g. offline) leaves nothing half-written.
+    db_path = Path(args.db).expanduser() if args.db else default_db()
+    stored_model, stored_companions, has_files = _peek(db_path)
+    if stored_model and args.model and spec_for(args.model).id != stored_model:
+        raise SystemExit(
+            f"This library was built with {stored_model}; use a different --db for another model."
+        )
+    fresh = not has_files  # a new library, or one whose first run never got going
+    new_companions = _check_also(args)
+    if fresh and args.solo:
+        stored_companions = []
+    encoder = get_encoder(stored_model or spec_for(args.model or DEFAULT_MODEL).id)
+    if (
+        fresh
+        and not args.solo
+        and not new_companions
+        and not stored_companions
+        and encoder.id == spec_for(DEFAULT_MODEL).id
+    ):
+        new_companions = [spec_for(DEFAULT_COMPANION).id]  # the measured best default
+    companion_ids = list(dict.fromkeys([*stored_companions, *new_companions]))
+    companions = [get_encoder(c) for c in companion_ids]
+
+    library = _library(args)
+    if fresh and args.solo:
+        library.set_meta("companions", "[]")
+    registered = {c["model"] for c in library.companions()}
+    for model_id in new_companions:
+        if model_id not in registered:
+            library.set_companion(model_id, 0.5)
     report = index(
         library,
         roots,
-        _encoder(args, library),
+        encoder,
         companions=companions,
         workers=args.workers,
         limit=args.limit,
@@ -65,8 +88,9 @@ def cmd_index(args) -> int:
     if companions:
         from yaad.reembed import add_model
 
-        for comp in companions:  # cover items indexed before the companion was added
-            entry = next(c for c in library.companions() if c["model"] == comp.id)
+        entries = {c["model"]: c for c in library.companions()}
+        for model_id, comp in zip(companion_ids, companions, strict=True):
+            entry = entries[model_id]  # top up items indexed before the companion was added
             add_model(library, comp, entry["weight"], entry.get("other_language_weight"))
     if args.prune:
         removed = library.prune(roots)
@@ -81,12 +105,32 @@ def cmd_index(args) -> int:
     if not args.no_tags and report.indexed:
         from yaad.tags import tag_library
 
-        tag_library(library, _encoder(args, library))
+        tag_library(library, encoder)
     if report.failed:
         print("See failures with: yaad stats --errors")
     if report.failed and not (report.indexed or report.unchanged or report.duplicates):
         return 1  # nothing could be read at all
     return 0
+
+
+def _peek(path: Path) -> tuple[str | None, list[str], bool]:
+    """(model, companion model ids, has any files) of a library, read-only; empty if new."""
+    import sqlite3
+
+    from yaad.store import Library
+
+    if not path.exists() or path.stat().st_size == 0:
+        return None, [], False
+    lib = Library(path, readonly=True)
+    try:
+        model = lib.get_meta("model")
+        companions = [c["model"] for c in lib.companions()]
+        has_files = lib.db.execute("SELECT 1 FROM files LIMIT 1").fetchone() is not None
+    except sqlite3.OperationalError:  # created but never initialised
+        return None, [], False
+    finally:
+        lib.db.close()
+    return model, companions, has_files
 
 
 def _check_also(args) -> list[str]:
@@ -107,17 +151,6 @@ def _check_also(args) -> list[str]:
         if model_id not in wanted:
             wanted.append(model_id)
     return wanted
-
-
-def _companions(library, new_ids: list[str]):
-    """Encoders for the library's companion models, registering any new --also models."""
-    from yaad.model import get_encoder
-
-    known = {c["model"] for c in library.companions()}
-    for model_id in new_ids:
-        if model_id not in known:
-            library.set_companion(model_id, 0.5)
-    return [get_encoder(c["model"]) for c in library.companions()]
 
 
 def _fmt_time(seconds: float) -> str:
@@ -267,7 +300,17 @@ def cmd_model(args) -> int:
             print(f"{spec.key:15s} {spec.title}  ·  {size:.0f} MB  ·  {spec.license}")
         return 0
     spec = spec_for(args.name)
-    root = install_from(spec, Path(args.install_from)) if args.install_from else ensure_model(spec)
+    try:
+        root = (
+            install_from(spec, Path(args.install_from).expanduser())
+            if args.install_from
+            else ensure_model(spec)
+        )
+    except FileNotFoundError as exc:
+        names = ", ".join(f.name for f in spec.files)
+        raise SystemExit(f"Missing model file {exc}. The folder must contain: {names}") from exc
+    except RuntimeError as exc:  # checksum mismatch
+        raise SystemExit(str(exc)) from exc
     print(f"{spec.title} ready in {root}")
     return 0
 

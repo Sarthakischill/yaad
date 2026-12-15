@@ -6,6 +6,7 @@
 
 Images come from Openverse (https://openverse.org), filtered to the CC0 public-domain
 dedication. credits.csv lists the title, creator, source and license of every file.
+Openverse search results change over time, so each run may fetch a slightly different set.
 """
 
 from __future__ import annotations
@@ -79,6 +80,8 @@ def main(out: Path) -> None:
             )
             time.sleep(0.2)  # be polite to the API
         print(f"{folder}: {saved}")
+    if not rows:
+        raise SystemExit("No photos could be downloaded. Check your connection and try again.")
     with (out / "credits.csv").open("w", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
         writer.writeheader()

@@ -133,3 +133,57 @@ def test_cli_add_model_rejects_bad_weights(tmp_path, args):
         cli.main(["--db", str(tmp_path / "l.db"), "add-model", "clip", *args])
     assert "weight" in str(exc.value)
     assert not (tmp_path / "l.db").exists()
+
+
+def test_offline_with_only_the_main_model_cached(tmp_path, monkeypatch):
+    """README path offline: the default wants CLIP too; nothing is written, --solo works."""
+    import urllib.error
+
+    from yaad.model import spec_for
+    from yaad.store import Library
+
+    main = FakeEncoder()
+    main.id = spec_for("siglip2").id
+
+    def get(name, *_a, **_k):
+        if spec_for(name).id == spec_for("clip").id:
+            raise urllib.error.URLError("offline")
+        return main
+
+    monkeypatch.setattr(model, "get_encoder", get)
+    make_photo(tmp_path / "p" / "a.jpg", "red")
+    db = tmp_path / "lib" / "l.db"
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--db", str(db), "index", str(tmp_path / "p")])
+    assert "Couldn't download" in str(exc.value)
+    assert not db.exists()  # nothing half-written
+    assert cli.main(["--db", str(db), "index", str(tmp_path / "p"), "--solo"]) == 0
+    lib = Library(db)
+    assert lib.companions() == [] and lib.stats()["files"] == 1
+
+
+def test_solo_recovers_a_library_whose_first_run_never_indexed(tmp_path, monkeypatch):
+    from yaad.store import Library
+
+    monkeypatch.setattr(model, "get_encoder", lambda *_a, **_k: FakeEncoder())
+    db = tmp_path / "l.db"
+    stale = Library(db)
+    stale.set_meta("companions", '[{"model": "clip-vit-b32-xenova-q8", "weight": 0.5}]')
+    stale.db.close()
+    make_photo(tmp_path / "p" / "a.jpg", "red")
+    assert cli.main(["--db", str(db), "index", str(tmp_path / "p"), "--solo"]) == 0
+    assert Library(db).companions() == []
+
+
+def test_model_install_from_bad_folder_fails_cleanly(tmp_path, monkeypatch):
+    monkeypatch.setenv("YAAD_MODELS", str(tmp_path / "cache"))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["model", "clip", "--install-from", str(empty)])
+    assert "Missing model file" in str(exc.value)
+    for name in ("text_model_quantized.onnx", "vision_model_quantized.onnx", "tokenizer.json"):
+        (empty / name).write_bytes(b"not the model")
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["model", "clip", "--install-from", str(empty)])
+    assert "does not match" in str(exc.value)
