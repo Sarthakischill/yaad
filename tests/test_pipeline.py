@@ -176,3 +176,13 @@ def test_exclude_patterns(tmp_path):
     make_photo(root / "a" / "b.insp.jpg", "red")
     found = sorted(p.name for p in media.discover([root], exclude=["360", "*.insp.jpg"]))
     assert found == ["keep.jpg"]
+
+
+def test_library_inside_the_photo_folder_still_indexes_photos(tmp_path, encoder):
+    root = tmp_path / "trip"
+    make_photo(root / "photos" / "a.jpg", "red")
+    lib = Library(root / "library.db")
+    index(lib, [root], encoder, progress=lambda _m: None, processes=False)
+    assert lib.stats()["photos"] == 1  # the photo, but none of yaad's own previews
+    index(lib, [root], encoder, progress=lambda _m: None, processes=False)
+    assert lib.stats()["files"] == 1

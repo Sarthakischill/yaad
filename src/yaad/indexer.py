@@ -76,7 +76,7 @@ def index(
     thumbs.mkdir(parents=True, exist_ok=True)
     report = Report()
     roots = list(roots)
-    skip = [library.path.parent]
+    skip = [thumbs, library.path]  # never index yaad's own previews
 
     # 1. Work out what is new. Fingerprints need a read of each new file's head and tail.
     todo: list[_Job] = []
