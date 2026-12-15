@@ -1,0 +1,157 @@
+<h1 align="center">yaad</h1>
+
+<p align="center">
+  <b>Search your photos and videos by what's in them.</b><br>
+  “sunset from a boat” · “street food at night” · “when someone said let's go” · “बारिश में सड़क”<br>
+  Runs entirely on your computer. Nothing is uploaded, ever.
+</p>
+
+<p align="center">
+  <a href="https://github.com/Sarthakischill/yaad/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/Sarthakischill/yaad/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python" src="https://img.shields.io/badge/python-3.10%E2%80%933.13-blue">
+  <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
+  <img alt="Offline" src="https://img.shields.io/badge/works-offline-orange">
+</p>
+
+---
+
+*Yaad* (याद) is Hindi for *memory*. You remember the moment, not the filename.
+Point yaad at a folder, and a few minutes later you can describe any photo or any moment inside
+a video in your own words, in your own language, and jump straight to it.
+
+```console
+$ pipx install "yaad-search[all] @ git+https://github.com/Sarthakischill/yaad"
+$ yaad index ~/Pictures/trip
+Found 5,745 files: 5,745 to index, 0 unchanged, 0 duplicate copies.
+Indexed 5,745 new items in 29m (3.3/s).
+$ yaad serve
+yaad is running at http://127.0.0.1:7860
+```
+
+## What it does
+
+- **Describe it, find it.** Searches by meaning, not tags or filenames: *“the chaotic scooter traffic”*,
+  *“kids jumping into a pool”*, *“a plate of noodles”*.
+- **Finds the moment inside videos.** Every video is sampled into keyframes, each one is searchable,
+  and results open the video at the right second.
+- **Speaks your language.** The default model is multilingual, so *“bãi biển”*, *“समुद्र तट”* and
+  *“beach”* all work.
+- **Reads signs and hears speech** (optional). Text in photos (menus, signs, tickets) and words
+  spoken in videos become searchable: *“the sign that says Pho 24”*, *“when someone said get lost”*.
+  Spoken matches jump to the second it was said.
+- **Sorts itself.** Every item gets automatic categories (beach, food, night, group photo,
+  documents & screenshots…) you can filter by.
+- **Knows whose it is.** Label folders by person (`--from Sam`) and filter a shared trip by
+  who shot it.
+- **Respects your library.** Originals are only ever read. Identical copies are recognised and
+  indexed once. Live Photo motion clips are skipped by default. Re-running only looks at new or
+  changed files.
+
+## Install
+
+```bash
+# everything: search, OCR and speech
+pipx install "yaad-search[all] @ git+https://github.com/Sarthakischill/yaad"
+
+# or with pip, search only
+pip install "yaad-search @ git+https://github.com/Sarthakischill/yaad"
+```
+
+Python 3.10+ on macOS, Linux or Windows. The search model downloads once on first use
+(about 410 MB) and is verified by checksum; after that yaad works fully offline.
+
+## Use
+
+```bash
+yaad index ~/Pictures ~/Movies              # add folders (run again any time; it's incremental)
+yaad index ~/Downloads/friends-trip --from Sam
+yaad enrich ocr speech                      # optional: make signs and speech searchable
+yaad serve                                  # open http://127.0.0.1:7860
+```
+
+Or search from the terminal:
+
+```bash
+yaad search sunset from a boat -n 5
+yaad search "when someone said let's go" --kind video --json
+yaad search street food --after 2026-12-01 --from Sam
+```
+
+| Command | What it does |
+| --- | --- |
+| `yaad index <folders…>` | Add photos and videos. `--from NAME` labels them, `--prune` forgets deleted files, `--live-clips` keeps Live Photo motion clips. |
+| `yaad search <words…>` | Search from the terminal. Filters: `--kind photo\|video`, `--tag`, `--from`, `--after/--before YYYY-MM-DD`, `--like ID`, `--json`. |
+| `yaad serve` | The search page, on `127.0.0.1:7860` by default. |
+| `yaad enrich ocr speech` | Read text in images (`[ocr]` extra) and transcribe videos (`[speech]` extra). Safe to interrupt. |
+| `yaad tag` | Recompute automatic categories after editing [`tags.py`](src/yaad/tags.py). |
+| `yaad stats [--errors]` | What's in the library and what failed. |
+| `yaad model --list` | Available models. |
+
+Use `--db path/to/library.db` to keep separate libraries, for example one per trip.
+
+## How it works
+
+```
+ folders ──► discover ──► fingerprint ──► decode (worker processes) ──► embed (ONNX) ──► SQLite
+             skip hidden,   size + head/tail   photos: EXIF, GPS, 640px preview        vectors, text,
+             Live clips     hash: copies       videos: keyframes, near-duplicate      tags, files
+                            count once         shots dropped, timestamps kept
+                                                        │
+                       optional: OCR (RapidOCR) ◄───────┤
+                       optional: speech (whisper.cpp) ◄─┘
+
+ query ──► parse ("someone said…", "a sign that says…") ──► text encoder ──► cosine over every frame
+                                                                              best frame per item
+                                                         exact speech/OCR hits first, then by meaning
+```
+
+- **Model.** [SigLIP 2](https://huggingface.co/google/siglip2-base-patch16-224) base/16 by Google
+  maps images and text into the same space, in many languages. It runs quantized on the CPU through
+  ONNX Runtime ([weights](https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX),
+  Apache-2.0). An English-only [CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32)
+  is available with `--model clip` (smaller and faster).
+- **Videos.** Keyframes are decoded and scaled inside the decoder, consecutive near-identical shots
+  are dropped, and each kept frame is stored with its timestamp. Search scores the best frame of
+  each video, with a small penalty for very long videos (which otherwise win by having more chances).
+- **Scores.** Similarities are turned into z-scores across the library, so text matches and
+  penalties mean the same thing for every model.
+- **Storage.** One SQLite file plus a folder of small previews, next to it. Back it up, delete it,
+  or move it.
+
+## Privacy
+
+yaad has no accounts, no telemetry and no network calls after the one-time model download.
+The web page listens on `127.0.0.1` only. It serves your originals to your own browser so videos
+can play, and nothing else can reach it unless you pass `--host`.
+
+## Performance
+
+On a 2023 MacBook Pro (M2 Pro), indexing a real 5,745-item trip library (4K HEVC video and HEIC photos):
+
+| | |
+| --- | --- |
+| Indexing | ~3.3 items/s with SigLIP 2, faster with `--model clip` |
+| Search | under 100 ms per query for ~10,000 frames |
+| Library size | ~25 MB of vectors + ~600 MB of previews per 5,000 items |
+
+## Roadmap
+
+- [ ] Faces: “photos of me”, opt-in, on-device
+- [ ] Map and timeline views
+- [ ] Watch folders and index new files automatically
+- [ ] Apple Silicon and CUDA acceleration through ONNX Runtime execution providers
+- [ ] Larger and on-device (MobileCLIP / Core ML) model options
+
+## Credits
+
+Built on the shoulders of [SigLIP 2](https://arxiv.org/abs/2502.14786) (Google),
+[CLIP](https://github.com/openai/CLIP) (OpenAI), ONNX conversions by
+[Xenova and onnx-community](https://huggingface.co/onnx-community),
+[ONNX Runtime](https://onnxruntime.ai), [PyAV](https://github.com/PyAV-Org/PyAV),
+[Pillow](https://python-pillow.org) and [pillow-heif](https://github.com/bigcat88/pillow_heif),
+[RapidOCR](https://github.com/RapidAI/RapidOCR) and
+[whisper.cpp](https://github.com/ggerganov/whisper.cpp). Model weights keep their own licenses.
+
+## License
+
+[MIT](LICENSE) © Sarthak Shitole

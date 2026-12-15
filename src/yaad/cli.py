@@ -1,0 +1,237 @@
+"""Command line: `yaad index`, `yaad search`, `yaad serve` and friends."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from yaad import __version__
+from yaad.paths import default_db
+
+
+def _library(args, readonly: bool = False):
+    from yaad.store import Library
+
+    path = Path(args.db).expanduser() if args.db else default_db()
+    if readonly and not path.exists():
+        raise SystemExit(f"No library at {path}. Run `yaad index <folder>` first.")
+    return Library(path, readonly=readonly)
+
+
+def _encoder(args, library=None):
+    """The library's own model if it has one, otherwise --model (default: siglip2)."""
+    from yaad.model import DEFAULT_MODEL, get_encoder, spec_for
+
+    stored = library.get_meta("model") if library is not None else None
+    if stored and args.model and spec_for(args.model).id != stored:
+        raise SystemExit(
+            f"This library was built with {spec_for(stored).key}; "
+            "use a different --db for another model."
+        )
+    return get_encoder(stored or args.model or DEFAULT_MODEL)
+
+
+def cmd_index(args) -> int:
+    from yaad.indexer import index
+
+    library = _library(args)
+    roots = [Path(p) for p in args.folders]
+    for root in roots:
+        if not root.expanduser().exists():
+            raise SystemExit(f"Not found: {root}")
+    report = index(
+        library,
+        roots,
+        _encoder(args, library),
+        workers=args.workers,
+        limit=args.limit,
+        source=args.source,
+        live_clips=args.live_clips,
+    )
+    if args.prune:
+        removed = library.prune(roots)
+        if removed:
+            print(f"Forgot {removed} files that no longer exist.")
+    rate = report.indexed / report.seconds if report.seconds else 0
+    print(
+        f"Indexed {report.indexed} new items in {report.seconds:.0f}s ({rate:.1f}/s). "
+        f"{report.unchanged} unchanged, {report.duplicates} duplicate copies, "
+        f"{report.failed} failed."
+    )
+    if not args.no_tags and report.indexed:
+        from yaad.tags import tag_library
+
+        tag_library(library, _encoder(args, library))
+    if report.failed:
+        print("See failures with: yaad stats --errors")
+    return 0
+
+
+def _fmt_time(seconds: float) -> str:
+    seconds = int(seconds)
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def cmd_search(args) -> int:
+    from yaad.search import Searcher
+
+    library = _library(args, readonly=True)
+    started = time.perf_counter()
+    searcher = Searcher(library, _encoder(args, library))
+    hits = searcher.search(
+        " ".join(args.query) or None,
+        like=args.like,
+        kind=args.kind,
+        tag=args.tag,
+        source=args.source,
+        after=args.after,
+        before=args.before,
+        limit=args.limit,
+    )
+    if args.json:
+        print(json.dumps([h.to_dict() for h in hits], ensure_ascii=False, indent=2))
+        return 0
+    if not hits:
+        print("No matches.")
+        return 1
+    for h in hits:
+        where = f" @ {_fmt_time(h.t)}" if h.kind == "video" else ""
+        extra = f"  “{h.text[:60]}”" if h.text else ""
+        print(f"{h.score:.3f}  {h.path}{where}{extra}")
+    print(f"\n{len(hits)} results in {time.perf_counter() - started:.2f}s", file=sys.stderr)
+    return 0
+
+
+def cmd_tag(args) -> int:
+    from yaad.tags import tag_library
+
+    library = _library(args)
+    counts = tag_library(library, _encoder(args, library))
+    for label, n in counts:
+        print(f"{n:6d}  {label}")
+    return 0
+
+
+def cmd_enrich(args) -> int:
+    from yaad.enrich import run
+
+    library = _library(args)
+    for which in args.passes:
+        n = run(library, which, whisper_size=args.whisper)
+        print(f"{which}: read {n} items")
+    return 0
+
+
+def cmd_serve(args) -> int:
+    from yaad.search import Searcher
+    from yaad.server import serve
+
+    library = _library(args, readonly=True)
+    searcher = Searcher(library, _encoder(args, library))
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print("Warning: anyone on your network can browse this library.", file=sys.stderr)
+    serve(searcher, args.host, args.port)
+    return 0
+
+
+def cmd_stats(args) -> int:
+    library = _library(args, readonly=True)
+    print(json.dumps(library.stats(), indent=2))
+    if args.errors:
+        for row in library.db.execute("SELECT path, reason FROM errors ORDER BY path"):
+            print(f"{row[0]}\n    {row[1]}")
+    return 0
+
+
+def cmd_model(args) -> int:
+    from yaad.model import MODELS, ensure_model, install_from, spec_for
+
+    if args.list:
+        for spec in MODELS.values():
+            size = sum(f.size for f in spec.files) / 1e6
+            print(f"{spec.key:8s} {spec.title}  ·  {size:.0f} MB  ·  {spec.license}")
+        return 0
+    spec = spec_for(args.name)
+    root = install_from(spec, Path(args.install_from)) if args.install_from else ensure_model(spec)
+    print(f"{spec.title} ready in {root}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="yaad",
+        description="Search your photos and videos by what's in them. Runs on your machine.",
+    )
+    p.add_argument("--version", action="version", version=f"yaad {__version__}")
+    p.add_argument("--db", help="library file (default: ~/.yaad/library.db)")
+    p.add_argument("--model", help="for a new library: siglip2 (default, multilingual) or clip")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    s = sub.add_parser("index", help="add folders of photos and videos to the library")
+    s.add_argument("folders", nargs="+")
+    s.add_argument("--workers", type=int, help="parallel decoders (default: half your cores)")
+    s.add_argument("--limit", type=int, help="index at most this many new items (for a quick try)")
+    s.add_argument("--prune", action="store_true", help="forget files that were deleted")
+    s.add_argument("--no-tags", action="store_true", help="skip automatic categories")
+    s.add_argument(
+        "--from",
+        dest="source",
+        metavar="NAME",
+        help="label these files with who they came from, e.g. a friend's name",
+    )
+    s.add_argument(
+        "--live-clips", action="store_true", help="also index the short motion clips of Live Photos"
+    )
+    s.set_defaults(func=cmd_index)
+
+    s = sub.add_parser("search", help="search from the terminal")
+    s.add_argument("query", nargs="*")
+    s.add_argument("--like", metavar="ID", help="find items similar to this item id")
+    s.add_argument("--kind", choices=["photo", "video"])
+    s.add_argument("--tag", help="only items with this category")
+    s.add_argument("--from", dest="source", metavar="NAME", help="only items from this source")
+    s.add_argument("--after", help="taken on or after (YYYY-MM-DD)")
+    s.add_argument("--before", help="taken before (YYYY-MM-DD)")
+    s.add_argument("-n", "--limit", type=int, default=20)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=cmd_search)
+
+    s = sub.add_parser("serve", help="open the search page in your browser")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=7860)
+    s.set_defaults(func=cmd_serve)
+
+    s = sub.add_parser("tag", help="(re)compute automatic categories")
+    s.set_defaults(func=cmd_tag)
+
+    s = sub.add_parser("enrich", help="make text in images and speech in videos searchable")
+    s.add_argument("passes", nargs="+", choices=["ocr", "speech"])
+    s.add_argument("--whisper", default="base", help="whisper model size (tiny, base, small)")
+    s.set_defaults(func=cmd_enrich)
+
+    s = sub.add_parser("stats", help="library summary")
+    s.add_argument("--errors", action="store_true", help="list files that failed")
+    s.set_defaults(func=cmd_stats)
+
+    s = sub.add_parser("model", help="download a model now, or list the available ones")
+    s.add_argument("name", nargs="?", default="siglip2")
+    s.add_argument("--list", action="store_true")
+    s.add_argument("--install-from", metavar="FOLDER")
+    s.set_defaults(func=cmd_model)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        print("\nStopped. Progress so far is saved.", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
