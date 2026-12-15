@@ -23,7 +23,7 @@ a video in your own words, in your own language, and jump straight to it.
 $ pipx install "yaad-search[all] @ git+https://github.com/Sarthakischill/yaad"
 $ yaad index ~/Pictures/trip
 Found 5,745 files: 5,745 to index, 0 unchanged, 0 duplicate copies.
-Indexed 5,745 new items in 29m (3.3/s).
+Indexed 5745 new items in 810s (7.1/s). 0 unchanged, 0 duplicate copies, 0 failed.
 $ yaad serve
 yaad is running at http://127.0.0.1:7860
 ```
@@ -126,13 +126,17 @@ can play, and nothing else can reach it unless you pass `--host`.
 
 ## Performance
 
-On a 2023 MacBook Pro (M2 Pro), indexing a real 5,745-item trip library (4K HEVC video and HEIC photos):
+Measured on a real trip library: 4,841 photos (mostly HEIC) and 904 videos (mostly 4K HEVC),
+on a MacBook Pro with an Apple M5 Pro and 24 GB of memory, CPU only, with the default SigLIP 2 model.
 
 | | |
 | --- | --- |
-| Indexing | ~3.3 items/s with SigLIP 2, faster with `--model clip` |
-| Search | under 100 ms per query for ~10,000 frames |
-| Library size | ~25 MB of vectors + ~600 MB of previews per 5,000 items |
+| Indexing | 5,745 items in 13.5 minutes (7.1 items/s), 0 failures |
+| Searchable frames | 9,809 (one per photo, about 5.5 per video) |
+| Search | about 31 ms per query, after a one-time 1 s model load |
+| Library size | 42 MB database + 483 MB of previews |
+
+Video is the slow part of indexing; photo-only folders go much faster.
 
 ## Roadmap
 
