@@ -154,22 +154,29 @@ even when several libraries share a folder.
 Honest notes from testing on a real 5,700-item trip library:
 
 - **It's good, not magic.** We measured it on one private trip library (about 5,700 photos and
-  videos) with 40 realistic queries that weren't used for tuning. An AI reviewer looked at each
-  query's top 10 results (zooming into signs where needed) and judged which were relevant; empty
-  slots counted as misses. With the default settings:
+  videos) with realistic queries that weren't used for tuning. **A person (the library's owner)
+  judged the results**: for each query, the top 10 from the old and new setups were pooled,
+  de-duplicated, shuffled and shown without saying which setup found what, and he marked the
+  relevant ones. Empty slots count as misses. With the default settings, over 36 queries:
 
   | | Before blending | Default (SigLIP 2 + CLIP, HD text) |
   | --- | --- | --- |
-  | A relevant result in the top 10 | 34 of 40 | **35 of 40 (87.5%)** |
-  | Correct first result | 25 of 40 | **28 of 40** |
-  | Relevant slots among all top-10s | 194 of 400 | **234 of 400 (58.5%)** |
+  | A relevant result in the top 10 | 31 of 36 (86%) | **34 of 36 (94%)** |
+  | A relevant result in the top 5 | 29 of 36 | **32 of 36** |
+  | Correct first result | 26 of 36 | **28 of 36** |
+  | Relevant slots among all top-10s | 213 of 360 (59%) | **254 of 360 (71%)** |
 
-  Treat this as a rough guide: it is one library, the queries had been looked at in earlier
-  rounds, and the judgments came from an AI reviewer, not people. Clear scenes such as
-  waterfalls, night streets, groups of people and sunsets work well. Rare things, vague moods and
-  the difference between similar activities are weaker. Searches in other languages work, but the
-  English-trained CLIP half helps them less; on this test multilingual queries did slightly worse
-  with the blend (56 vs 61 relevant slots). Use `--solo` for a SigLIP-only library.
+  Treat this as a rough guide, not a benchmark: it is one library judged by one person who knows
+  it, the queries had been looked at in earlier tuning rounds, and the 8 Hindi and Vietnamese
+  queries were judged from English translations. Queries about what someone *said* were left out
+  of this test (a still image can't show speech); those were checked against transcripts and
+  timestamps instead. An AI reviewer judging the same images agreed with the person on 80% of
+  them, and was stricter about general scenes such as forests and night streets.
+
+  Clear scenes such as waterfalls, night streets, groups of people and sunsets work well. Rare
+  things, vague moods and the difference between similar activities are weaker. Searches in other
+  languages work, but the English-trained CLIP half helps them less: multilingual queries did
+  slightly worse with the blend (57 vs 61 relevant slots). Use `--solo` for a SigLIP-only library.
 - **Videos are searched through still keyframes.** Scenes and objects work. Actions that only show
   up as movement are harder, and a hit opens the video at the keyframe, not at an exact second.
 - **Text reading (OCR) works best on Latin script.** Vietnamese accents can be dropped, and
