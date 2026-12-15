@@ -42,7 +42,14 @@ def cmd_index(args) -> int:
         if not root.expanduser().exists():
             raise SystemExit(f"Not found: {root}")
     new_companions = _check_also(args)  # validate before creating or changing anything
+    db_path = Path(args.db).expanduser() if args.db else default_db()
+    is_new = not db_path.exists()
     library = _library(args)
+    if is_new and not args.solo and not new_companions:
+        from yaad.model import DEFAULT_COMPANION, DEFAULT_MODEL, spec_for
+
+        if _encoder(args, library).id == spec_for(DEFAULT_MODEL).id:
+            new_companions = [spec_for(DEFAULT_COMPANION).id]  # the measured best default
     companions = _companions(library, new_companions)
     report = index(
         library,
@@ -187,7 +194,7 @@ def cmd_enrich(args) -> int:
 
     library = _library(args)
     for which in args.passes:
-        n = run(library, which, whisper_size=args.whisper, hd=args.hd)
+        n = run(library, which, whisper_size=args.whisper, hd=not args.fast)
         print(f"{which}: read {n} items")
     return 0
 
@@ -292,6 +299,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="label these files with who they came from, e.g. a friend's name",
     )
     s.add_argument(
+        "--solo",
+        action="store_true",
+        help="new libraries only: don't add the CLIP companion (smaller and faster, less accurate)",
+    )
+    s.add_argument(
         "--also",
         action="append",
         default=[],
@@ -346,10 +358,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("passes", nargs="+", choices=["ocr", "speech"])
     s.add_argument("--whisper", default="base", help="whisper model size (tiny, base, small)")
     s.add_argument(
-        "--hd",
+        "--fast",
         action="store_true",
-        help="OCR: read photo originals at 1600px instead of previews (slower, finds small text)",
+        help="OCR: read the 640px previews instead of photo originals at 1600px "
+        "(much faster, misses small text)",
     )
+    s.add_argument("--hd", action="store_true", help=argparse.SUPPRESS)  # now the default
     s.set_defaults(func=cmd_enrich)
 
     s = sub.add_parser("prune", help="forget files under these folders that were moved or deleted")
