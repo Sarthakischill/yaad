@@ -349,3 +349,16 @@ def test_indexing_with_a_companion_stores_aligned_vectors(tmp_path, library_dir,
     )
     lib.db.commit()
     assert Searcher(lib, encoder, companion_encoders={other.id: other}).builtin == []
+
+
+def test_new_libraries_use_16k_pages_and_old_ones_keep_theirs(tmp_path):
+    import sqlite3
+
+    lib = Library(tmp_path / "new.db")
+    assert lib.db.execute("PRAGMA page_size").fetchone()[0] == 16384
+    old = tmp_path / "old.db"
+    con = sqlite3.connect(old)
+    con.execute("PRAGMA page_size=4096")
+    con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    con.close()
+    assert Library(old).db.execute("PRAGMA page_size").fetchone()[0] == 4096

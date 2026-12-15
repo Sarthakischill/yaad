@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS errors (
 );
 """
 
+PAGE_SIZE = 16384  # for new libraries; existing ones keep theirs
+
 MEDIA_COLUMNS = ("taken", "lat", "lon", "width", "height", "duration", "camera")
 
 
@@ -97,11 +99,16 @@ class Library:
         self.path = Path(path)
         if not readonly:
             self.path.parent.mkdir(parents=True, exist_ok=True)
+        is_new = not readonly and not self.path.exists()
         uri = self.path.resolve().as_uri() + ("?mode=ro" if readonly else "")
         self.db = sqlite3.connect(uri, uri=True, timeout=60, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
         if not readonly:
+            if is_new:
+                # Larger pages store the ~2-3 KB vector rows with much less overhead
+                # (about 30% smaller libraries). Only possible before the first table exists.
+                self.db.execute(f"PRAGMA page_size={PAGE_SIZE}")
             self.db.execute("PRAGMA journal_mode=WAL")
             self.db.execute("PRAGMA foreign_keys=ON")
             self.db.executescript(SCHEMA)
