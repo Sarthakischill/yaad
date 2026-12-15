@@ -172,16 +172,9 @@ MODELS["siglip2-large"] = _siglip2(
     1024,
     256,
 )
-MODELS["siglip2-so400m"] = _siglip2(
-    "siglip2-so400m",
-    "siglip2-so400m-patch16-256-ONNX",
-    "siglip2-so400m-p16-256-q8",
-    "SigLIP 2 so400m/16 (multilingual, largest and slowest; not yet benchmarked here)",
-    ("af7e7692555e9e34d47bf637fc3628cd41c0652ecccd35aee74b1e2c1537a212", 432_227_061),
-    ("189f41c153c7a914b67ee3f8aff2b90d6deacf280a504284b4004257cebf9066", 711_126_655),
-    1152,
-    256,
-)
+# siglip2-so400m (onnx-community quantized) was evaluated and removed: on a labeled
+# public test set it ranked far below the base model despite matching the published
+# preprocessing, which points to a broken quantized checkpoint.
 DEFAULT_MODEL = "siglip2"
 # New libraries also store CLIP vectors and blend 50:50: better English results for
 # about 25% more indexing time (see README, Performance).

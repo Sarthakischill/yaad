@@ -324,8 +324,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", help="library file (default: ~/.yaad/library.db)")
     p.add_argument(
         "--model",
-        help="for a new library: siglip2 (default), siglip2-large, siglip2-so400m or clip. "
-        "See `yaad model --list`",
+        help="for a new library: siglip2 (default), siglip2-large or clip. See `yaad model --list`",
     )
     sub = p.add_subparsers(dest="command", required=True)
 

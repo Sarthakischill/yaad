@@ -104,7 +104,7 @@ yaad search street food --after 2026-12-01 --from Sam
 | `yaad enrich ocr speech` | Read text in images (`[ocr]` extra) and transcribe videos (`[speech]` extra). Photos are read at 1600px from the originals to catch small text; `--fast` uses previews. Safe to interrupt. |
 | `yaad tag` | Recompute automatic categories after editing [`tags.py`](src/yaad/tags.py). |
 | `yaad stats [--errors]` | What's in the library and what failed. |
-| `yaad model --list` | Available models: `siglip2` (default), `siglip2-large`, `siglip2-so400m`, `clip`. |
+| `yaad model --list` | Available models: `siglip2` (default), `siglip2-large`, `clip`. |
 | `yaad prune <folders…>` | Forget files under these folders that were moved or deleted. |
 
 **Experimental** (being evaluated, may change or become defaults):
@@ -208,8 +208,9 @@ on a MacBook Pro with an Apple M5 Pro and 24 GB of memory, CPU only.
 | Library size | about 60 MB for the database with both models (new libraries) + 483 MB of previews |
 
 Video is the slow part of indexing; photo-only folders go much faster. The optional larger models
-are slower: on the same 141 photos, `siglip2` indexed 40 items/s and `siglip2-so400m` 8 items/s.
-In our tests `siglip2-large` didn't search more accurately enough to justify its cost.
+are slower, and in our tests `siglip2-large` didn't search more accurately enough to justify its
+cost. A quantized `so400m` checkpoint we tried ranked far worse than the base model, so it isn't
+offered.
 
 ## Roadmap
 
