@@ -41,8 +41,9 @@ def cmd_index(args) -> int:
     for root in roots:  # check before creating or opening the library
         if not root.expanduser().exists():
             raise SystemExit(f"Not found: {root}")
+    new_companions = _check_also(args)  # validate before creating or changing anything
     library = _library(args)
-    companions = _companions(args, library)
+    companions = _companions(library, new_companions)
     report = index(
         library,
         roots,
@@ -81,13 +82,34 @@ def cmd_index(args) -> int:
     return 0
 
 
-def _companions(args, library):
-    """Encoders for the library's companion models, plus any new --also models."""
-    from yaad.model import get_encoder, spec_for
+def _check_also(args) -> list[str]:
+    """Resolve --also names to model ids and refuse bad ones before anything is written."""
+    from yaad.model import DEFAULT_MODEL, spec_for
+    from yaad.store import Library
 
+    if not getattr(args, "also", None):
+        return []
+    path = Path(args.db).expanduser() if args.db else default_db()
+    stored = Library(path, readonly=True).get_meta("model") if path.exists() else None
+    primary = stored or spec_for(args.model or DEFAULT_MODEL).id
+    wanted: list[str] = []
     for name in getattr(args, "also", []) or []:
-        if not any(c["model"] == spec_for(name).id for c in library.companions()):
-            library.set_companion(spec_for(name).id, 0.5)
+        model_id = spec_for(name).id
+        if model_id == primary:
+            raise SystemExit(f"--also {name}: that is already this library's main model.")
+        if model_id not in wanted:
+            wanted.append(model_id)
+    return wanted
+
+
+def _companions(library, new_ids: list[str]):
+    """Encoders for the library's companion models, registering any new --also models."""
+    from yaad.model import get_encoder
+
+    known = {c["model"] for c in library.companions()}
+    for model_id in new_ids:
+        if model_id not in known:
+            library.set_companion(model_id, 0.5)
     return [get_encoder(c["model"]) for c in library.companions()]
 
 
@@ -192,8 +214,12 @@ def cmd_prune(args) -> int:
 
 def cmd_add_model(args) -> int:
     from yaad.model import get_encoder
-    from yaad.reembed import add_model
+    from yaad.reembed import add_model, check_weights
 
+    try:
+        check_weights(args.weight, args.other_language_weight)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
     library = _library(args)
     encoder = get_encoder(args.name)
     n = add_model(library, encoder, args.weight, args.other_language_weight)

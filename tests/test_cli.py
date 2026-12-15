@@ -99,3 +99,37 @@ def test_cli_index_fails_when_nothing_can_be_read(tmp_path, capsys):
     (root / "a.jpg").write_bytes(b"not really a jpeg")
     assert cli.main(["--db", str(tmp_path / "l.db"), "index", str(root), "--workers", "2"]) == 1
     assert "1 failed" in capsys.readouterr().out
+
+
+def test_cli_also_with_the_main_model_writes_nothing(tmp_path):
+    from yaad.store import Library
+
+    make_photo(tmp_path / "p" / "a.jpg", "red")
+    db = tmp_path / "lib" / "l.db"
+    # the fake encoder answers to every name, so --also resolves to the main model
+    with pytest.raises(SystemExit) as exc:
+        cli.main(
+            [
+                "--db",
+                str(db),
+                "--model",
+                "siglip2",
+                "index",
+                str(tmp_path / "p"),
+                "--also",
+                "siglip2",
+            ]
+        )
+    assert "main model" in str(exc.value)
+    lib = Library(db)
+    assert lib.companions() == [] and lib.stats()["files"] == 0
+
+
+@pytest.mark.parametrize(
+    "args", [["--weight", "1.5"], ["--weight", "nan"], ["--other-language-weight", "-0.1"]]
+)
+def test_cli_add_model_rejects_bad_weights(tmp_path, args):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--db", str(tmp_path / "l.db"), "add-model", "clip", *args])
+    assert "weight" in str(exc.value)
+    assert not (tmp_path / "l.db").exists()

@@ -216,6 +216,11 @@ class Library:
     def set_companion(
         self, model_id: str, weight: float, other_language_weight: float | None = None
     ) -> None:
+        from yaad.reembed import check_weights
+
+        check_weights(weight, other_language_weight)
+        if model_id == self.get_meta("model"):
+            raise ValueError("a library's main model can't also be its companion")
         entries = [c for c in self.companions() if c["model"] != model_id]
         entries.append(
             {"model": model_id, "weight": weight, "other_language_weight": other_language_weight}

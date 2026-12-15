@@ -79,6 +79,20 @@ def reembed(
     return done
 
 
+def check_weights(weight: float, other_language_weight: float | None = None) -> None:
+    """Blend weights: 0 < weight < 1; other-language weight in [0, 1) when given."""
+    import math
+
+    if not (math.isfinite(weight) and 0 < weight < 1):
+        raise ValueError(f"weight must be between 0 and 1 (got {weight})")
+    if other_language_weight is not None and not (
+        math.isfinite(other_language_weight) and 0 <= other_language_weight < 1
+    ):
+        raise ValueError(
+            f"other-language weight must be at least 0 and below 1 (got {other_language_weight})"
+        )
+
+
 def add_model(
     library: Library,
     encoder: Encoder,
@@ -92,6 +106,7 @@ def add_model(
     Only frames that don't have this model's vector yet are encoded, so it is safe to rerun.
     """
     say = progress or (lambda msg: print(msg, file=sys.stderr, flush=True))
+    check_weights(weight, other_language_weight)  # before writing anything
     if encoder.id == library.get_meta("model"):
         raise SystemExit("That is already this library's main model.")
     thumbs = thumbs_dir(library.path)
