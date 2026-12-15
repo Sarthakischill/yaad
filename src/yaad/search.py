@@ -118,6 +118,7 @@ class Searcher:
         self.library = library
         self.encoder = encoder
         self._lock = threading.Lock()
+        self.partners: list[tuple[Searcher, float]] = []
         self.reload()
 
     def reload(self) -> None:
@@ -171,6 +172,37 @@ class Searcher:
             raise KeyError(media_id)
         return unit(self.mat[rows].mean(axis=0))
 
+    def _visual(self, query, like, prompts, feedback, feedback_weight):
+        """Per-item visual scores (z-scores minus the frame-count penalty) and best frame rows."""
+        vec = self.similar_vector(like) if like else self.query_vector(query, prompts)
+        scores = self.mat @ vec
+        if feedback and not like:
+            vec = self._feedback(vec, scores, feedback, feedback_weight)
+            scores = self.mat @ vec
+        best: dict[str, int] = {}
+        for row in np.argsort(-scores):
+            media_id = self.ids[row]
+            if media_id not in best:
+                best[media_id] = row
+        mean = float(scores.mean())
+        spread = float(scores.std()) or 1.0
+        visual = {
+            m: (float(scores[r]) - mean) / spread
+            - FRAME_PENALTY * float(np.log(self.frame_counts.get(m, 1)))
+            for m, r in best.items()
+        }
+        return visual, best
+
+    def add_partner(self, other: Searcher, weight: float) -> None:
+        """Blend in another library built from the same media with a different model.
+
+        Scores become (1 - weight) * this + weight * other, both as z-scores. The other
+        library must share media ids, e.g. one made with `yaad reembed`.
+        """
+        if not 0 < weight < 1:
+            raise ValueError("weight must be between 0 and 1")
+        self.partners.append((other, weight))
+
     def search(
         self,
         query: str | None = None,
@@ -197,24 +229,10 @@ class Searcher:
         with self._lock:
             if not len(self.mat):
                 return []
-            vec = self.similar_vector(like) if like else self.query_vector(query, prompts)
-            scores = self.mat @ vec
-            if feedback and not like:
-                vec = self._feedback(vec, scores, feedback, feedback_weight)
-                scores = self.mat @ vec
-            order = np.argsort(-scores)
-            best: dict[str, int] = {}
-            for row in order:
-                media_id = self.ids[row]
-                if media_id not in best:
-                    best[media_id] = row
-            mean = float(scores.mean())
-            spread = float(scores.std()) or 1.0
-            visual = {
-                m: (float(scores[r]) - mean) / spread
-                - FRAME_PENALTY * float(np.log(self.frame_counts.get(m, 1)))
-                for m, r in best.items()
-            }
+            visual, best = self._visual(query, like, prompts, feedback, feedback_weight)
+            for partner, weight in self.partners:
+                other, _ = partner._visual(query, like, prompts, feedback, feedback_weight)
+                visual = {m: (1 - weight) * v + weight * other.get(m, v) for m, v in visual.items()}
             # media id -> (exact?, pos, t, snippet, source)
             matches: dict[str, tuple[bool, int, float, str, str]] = {}
             if query:

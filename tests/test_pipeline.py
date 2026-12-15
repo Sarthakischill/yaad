@@ -237,3 +237,14 @@ def test_feedback_and_prompts_options_run(tmp_path, library_dir, encoder):
     plain = s.search("blue", kind="photo", limit=3)
     tuned = s.search("blue", kind="photo", limit=3, prompts=("{}",), feedback=2)
     assert Path(plain[0].path).name == Path(tuned[0].path).name == "blue_sea.jpg"
+
+
+def test_blending_a_reembedded_library(tmp_path, library_dir, encoder):
+    from yaad.reembed import reembed
+
+    lib = build(tmp_path, [library_dir], encoder)
+    reembed(lib, tmp_path / "db" / "copy.db", encoder, progress=lambda _m: None)
+    main = Searcher(lib, encoder)
+    main.add_partner(Searcher(Library(tmp_path / "db" / "copy.db"), encoder), 0.25)
+    hits = main.search("blue", kind="photo", limit=1)
+    assert Path(hits[0].path).name == "blue_sea.jpg"

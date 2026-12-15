@@ -78,12 +78,28 @@ def _fmt_time(seconds: float) -> str:
     return f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def _add_partner(searcher, args) -> None:
+    """--blend OTHER.db[:weight] mixes in a library re-embedded with another model."""
+    if not getattr(args, "blend", None):
+        return
+    from yaad.model import get_encoder
+    from yaad.search import Searcher
+    from yaad.store import Library
+
+    path, _, weight = args.blend.partition(":")
+    other = Library(Path(path).expanduser(), readonly=True)
+    searcher.add_partner(
+        Searcher(other, get_encoder(other.get_meta("model"))), float(weight or 0.25)
+    )
+
+
 def cmd_search(args) -> int:
     from yaad.search import Searcher
 
     library = _library(args, readonly=True)
     started = time.perf_counter()
     searcher = Searcher(library, _encoder(args, library))
+    _add_partner(searcher, args)
     hits = searcher.search(
         " ".join(args.query) or None,
         like=args.like,
@@ -134,6 +150,7 @@ def cmd_serve(args) -> int:
 
     library = _library(args, readonly=True)
     searcher = Searcher(library, _encoder(args, library))
+    _add_partner(searcher, args)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print("Warning: anyone on your network can browse this library.", file=sys.stderr)
     serve(searcher, args.host, args.port)
@@ -224,6 +241,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_index)
 
     s = sub.add_parser("search", help="search from the terminal")
+    s.add_argument(
+        "--blend",
+        metavar="DB[:WEIGHT]",
+        help="experimental: mix in a library made with `yaad reembed` (default 0.25)",
+    )
     s.add_argument("query", nargs="*")
     s.add_argument("--like", metavar="ID", help="find items similar to this item id")
     s.add_argument("--kind", choices=["photo", "video"])
@@ -236,6 +258,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(func=cmd_search)
 
     s = sub.add_parser("serve", help="open the search page in your browser")
+    s.add_argument(
+        "--blend",
+        metavar="DB[:WEIGHT]",
+        help="experimental: mix in a library made with `yaad reembed` (default 0.25)",
+    )
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=7860)
     s.set_defaults(func=cmd_serve)
