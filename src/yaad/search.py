@@ -87,11 +87,12 @@ def parse(query: str) -> tuple[str | None, str] | None:
 
 
 def looks_english(text: str) -> bool:
-    """True if the query uses only plain ASCII (no accents, no non-Latin script).
+    """True unless the query has a non-ASCII letter or accent mark.
 
-    A cheap proxy for "English": it treats accent-free Vietnamese ("bai bien") as English.
+    Curly quotes, dashes and emoji don't count. A cheap proxy for "English": it treats
+    accent-free Vietnamese ("bai bien") as English.
     """
-    return all(ord(ch) < 128 for ch in text)
+    return not any(ord(ch) > 127 and unicodedata.category(ch)[0] in "LM" for ch in text)
 
 
 def _contains(body_norm: str, phrase: str) -> bool:

@@ -290,11 +290,12 @@ def test_language_aware_blend_uses_primary_only_for_non_english(tmp_path, librar
 
     assert looks_english("street food at night")
     assert not looks_english("bãi biển") and not looks_english("झरना")
+    assert looks_english("when someone said “let’s go” — ok")
     lib = build(tmp_path, [library_dir], encoder)
     reembed(lib, tmp_path / "db" / "copy.db", encoder, progress=lambda _m: None)
     main = Searcher(lib, encoder)
     main.add_partner(
         Searcher(Library(tmp_path / "db" / "copy.db"), encoder), 0.75, other_language_weight=0
     )
-    assert main.search("blue ✓", kind="photo", limit=1)[0].path.endswith("blue_sea.jpg")
+    assert main.search("blue é", kind="photo", limit=1)[0].path.endswith("blue_sea.jpg")
     assert main.search("blue", kind="photo", limit=1)[0].path.endswith("blue_sea.jpg")
