@@ -105,6 +105,7 @@ class Hit:
     tags: list[str] = field(default_factory=list)
     sources: list[str] = field(default_factory=list)
     text: str | None = None  # the OCR/speech snippet that matched, if any
+    match: str = "visual"  # "speech" or "ocr" when the words were found, else "visual"
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -188,8 +189,8 @@ class Searcher:
                 - FRAME_PENALTY * float(np.log(self.frame_counts.get(m, 1)))
                 for m, r in best.items()
             }
-            # media id -> (exact?, pos, t, snippet)
-            matches: dict[str, tuple[bool, int, float, str]] = {}
+            # media id -> (exact?, pos, t, snippet, source)
+            matches: dict[str, tuple[bool, int, float, str, str]] = {}
             if query:
                 wanted = parse(query)
                 if wanted:
@@ -212,6 +213,11 @@ class Searcher:
             else:
                 ranked.append((0, score + (TEXT_WEIGHT if match else 0.0), media_id))
         ranked.sort(reverse=True)
+        if ranked and ranked[0][0] == 1:
+            # The query asked for exact words and they were found: return only those.
+            # Padding with visual guesses would bury them. If nothing matched, the
+            # visual ranking below is still the best answer we have.
+            ranked = [r for r in ranked if r[0] == 1]
 
         hits = []
         for exact, total, media_id in ranked[:limit]:
@@ -219,9 +225,10 @@ class Searcher:
                 break
             row = best[media_id]
             item = self.library.media(media_id) or {}
-            pos, t, text = int(self.pos[row]), float(self.t[row]), None
+            pos, t, text, how = int(self.pos[row]), float(self.t[row]), None, "visual"
             if media_id in matches:
-                _, pos, t, text = matches[media_id]  # the frame with the text, or when it was said
+                # the frame showing the text, or the moment it was said
+                _, pos, t, text, how = matches[media_id]
             hits.append(
                 Hit(
                     id=media_id,
@@ -237,15 +244,16 @@ class Searcher:
                     tags=item.get("tags", []),
                     sources=item.get("sources", []),
                     text=text,
+                    match=how,
                 )
             )
         return hits
 
     def _exact(
         self, phrase: str, source: str | None, exact: bool
-    ) -> dict[str, tuple[bool, int, float, str]]:
+    ) -> dict[str, tuple[bool, int, float, str, str]]:
         """Items whose OCR or speech text contains the whole phrase, word for word."""
-        out: dict[str, tuple[bool, int, float, str]] = {}
+        out: dict[str, tuple[bool, int, float, str, str]] = {}
         for media_id, entries in self.texts.items():
             hit = None
             for src, pos, t0, body, body_norm in entries:
@@ -260,7 +268,7 @@ class Searcher:
                     frame = pos
                     when = dict(self.frame_times.get(media_id, [])).get(pos, 0.0)
                 if hit is None or when < hit[2]:
-                    hit = (exact, frame, when, body[:200])
+                    hit = (exact, frame, when, body[:200], src)
             if hit:
                 out[media_id] = hit
         return out

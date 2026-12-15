@@ -142,3 +142,18 @@ def test_server_search_thumb_and_range(tmp_path, library_dir, encoder):
             assert exc.code == 404
     finally:
         httpd.shutdown()
+
+
+def test_explicit_word_query_returns_only_exact_matches(tmp_path, library_dir, encoder):
+    lib = build(tmp_path, [library_dir], encoder)
+    green = next(
+        r[0] for r in lib.db.execute("SELECT media_id, path FROM files") if "green" in r[1]
+    )
+    lib.set_texts(green, "ocr", [(0, None, None, "WELCOME TO HOI AN")])
+    searcher = Searcher(lib, encoder)
+    hits = searcher.search("a sign that says welcome to hoi an", limit=10)
+    assert [h.match for h in hits] == ["ocr"]
+    assert Path(hits[0].path).name == "green_park.jpg"
+    # nothing transcribed says this: fall back to the visual ranking, marked as such
+    fallback = searcher.search("when someone said red", limit=3)
+    assert fallback and all(h.match == "visual" for h in fallback)
