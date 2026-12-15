@@ -427,7 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser(
         "reembed", help="copy this library to another model, re-encoding the stored previews"
     )
-    s.add_argument("--to", required=True, metavar="MODEL", help="e.g. siglip2-so400m")
+    s.add_argument("--to", required=True, metavar="MODEL", help="e.g. siglip2-large or clip")
     s.add_argument("--out", required=True, metavar="DB", help="new library file to create")
     s.set_defaults(func=cmd_reembed)
 
