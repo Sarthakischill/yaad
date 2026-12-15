@@ -104,7 +104,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const state = { q: "", kind: "", tag: "", like: "" };
-const STRONG = 1.5; // z-score: clearly above the library's typical similarity
+// Above this z-score a result stands out from the library; it is not a guarantee of relevance.
+const STRONG = 1.5;
 const IDEAS = ["sunset from a boat", "street food at night", "group photo", "waterfall", "temple", "rainy street", "a menu board", "scooters in traffic"];
 
 function fmt(t) { t = Math.max(0, Math.floor(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; }
@@ -139,8 +140,16 @@ async function run() {
   params.set("limit", "120");
   const mine = ++seq; const t0 = performance.now();
   $("status").textContent = "Searching…";
-  const res = await fetch("/api/search?" + params);
-  const hits = await res.json();
+  let res, hits;
+  try {
+    res = await fetch("/api/search?" + params);
+    hits = await res.json();
+  } catch (err) {
+    if (mine !== seq) return;
+    $("status").textContent = "Couldn't reach yaad. Is `yaad serve` still running?";
+    $("grid").replaceChildren();
+    return;
+  }
   if (mine !== seq) return;
   $("empty").hidden = true;
   if (!res.ok) { $("status").textContent = hits.error; $("grid").replaceChildren(); return; }
@@ -148,11 +157,11 @@ async function run() {
   const weak = hits.filter((h) => !strong.includes(h));
   const ms = Math.round(performance.now() - t0);
   $("status").textContent = strong.length
-    ? `${strong.length} good matches · ${ms} ms`
-    : `No strong matches · showing the closest · ${ms} ms`;
+    ? `Top ${strong.length} results · ${ms} ms`
+    : `Closest results · ${ms} ms`;
   const nodes = strong.map(card);
   if (weak.length) {
-    if (strong.length) nodes.push(el("div", { className: "divider" }, "Weaker matches"));
+    if (strong.length) nodes.push(el("div", { className: "divider" }, "More results"));
     nodes.push(...weak.map((h) => { const c = card(h); if (strong.length) c.classList.add("weak"); return c; }));
   }
   $("grid").replaceChildren(...nodes);

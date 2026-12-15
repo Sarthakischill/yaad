@@ -202,3 +202,14 @@ def test_two_libraries_in_one_folder_never_index_each_others_previews(tmp_path, 
     third = Library(tmp_path / "elsewhere" / "third.db")
     index(third, [root], encoder, progress=lambda _m: None, processes=False)
     assert third.stats()["files"] == 1
+
+
+def test_unrelated_db_next_to_a_media_folder_does_not_hide_it(tmp_path, encoder):
+    import sqlite3
+
+    root = tmp_path / "old-drive"
+    make_photo(root / "photos-thumbs" / "real.jpg", "blue")  # a genuine media folder
+    sqlite3.connect(root / "photos.db").execute("CREATE TABLE notes (x)").connection.close()
+    lib = Library(tmp_path / "lib" / "library.db")
+    index(lib, [root], encoder, progress=lambda _m: None, processes=False)
+    assert lib.stats()["files"] == 1

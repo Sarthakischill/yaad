@@ -177,7 +177,9 @@ on a MacBook Pro with an Apple M5 Pro and 24 GB of memory, CPU only, with the de
 | Search | about 31 ms per query, after a one-time 1 s model load |
 | Library size | 42 MB database + 483 MB of previews |
 
-Video is the slow part of indexing; photo-only folders go much faster.
+Video is the slow part of indexing; photo-only folders go much faster. The optional larger models
+are slower: on the same 141 photos, `siglip2` indexed 40 items/s and `siglip2-so400m` 8 items/s.
+Their accuracy hasn't been measured here yet.
 
 ## Roadmap
 

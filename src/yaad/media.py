@@ -75,7 +75,9 @@ def discover(
         # next to <name>.db), even when several libraries share a photo folder.
         derived = {p.parent for p in candidates if p.name == PREVIEWS_MARKER}
         derived |= {
-            p.parent / f"{p.stem}-thumbs" for p in candidates if p.suffix == ".db" and p.is_file()
+            p.parent / f"{p.stem}-thumbs"
+            for p in candidates
+            if p.suffix == ".db" and p.is_file() and is_yaad_library(p)
         }
         stills: set[tuple[Path, str]] = set()
         if not live_clips:
@@ -98,6 +100,26 @@ def discover(
                 continue
             if kind:
                 yield path
+
+
+def is_yaad_library(path: Path) -> bool:
+    """True if this SQLite file was created by yaad (it has yaad's tables and model record)."""
+    import sqlite3
+
+    try:
+        with path.open("rb") as fh:
+            if fh.read(16) != b"SQLite format 3\x00":
+                return False
+        db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)
+        try:
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if not {"meta", "media", "files", "frames"} <= tables:
+                return False
+            return db.execute("SELECT 1 FROM meta WHERE key='model'").fetchone() is not None
+        finally:
+            db.close()
+    except (OSError, sqlite3.Error):
+        return False
 
 
 def _excluded(path: Path, root: Path, patterns: list[str]) -> bool:
