@@ -8,6 +8,7 @@ Both run locally and can be interrupted at any time; finished items are remember
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 import time
@@ -44,7 +45,7 @@ def _speech_model(size: str):
         raise SystemExit("Speech needs an extra: pip install 'yaad-search[speech]'") from exc
     return Model(
         size,
-        n_threads=4,
+        n_threads=max(2, min(8, (os.cpu_count() or 4) - 2)),
         print_progress=False,
         print_realtime=False,
         print_timestamps=False,
@@ -75,63 +76,95 @@ def audio_16k(path: str, max_seconds: float = 600) -> np.ndarray:
     return np.concatenate(chunks).astype(np.float32) / 32768.0
 
 
+_reader = None
+
+
+def _ocr_item(media_id: str, images: list[tuple[int, str]]) -> tuple[str, list]:
+    """Runs in a worker process: read the text in up to 8 previews of one item."""
+    global _reader
+    if _reader is None:
+        _reader = _ocr_reader()
+    rows = []
+    for pos, image in images:
+        found, _ = _reader(image)
+        words = [r[1] for r in found or [] if len(r[1]) >= 3 and r[2] >= 0.7]
+        if words:
+            rows.append((pos, None, None, " ".join(words)[:500]))
+    return media_id, rows
+
+
 def run(
     library: Library,
     which: str,
     whisper_size: str = "base",
     progress: Callable[[str], None] | None = None,
+    workers: int | None = None,
 ) -> int:
     say = progress or (lambda msg: print(msg, file=sys.stderr, flush=True))
-    thumbs = thumbs_dir(library.path)
     if which == "ocr":
-        reader = _ocr_reader()
-        todo = library.pending_pass("ocr")
-    elif which == "speech":
-        reader = _speech_model(whisper_size)
-        todo = library.pending_pass("speech", kind="video")
-    else:
-        raise ValueError(which)
-    say(f"{which}: {len(todo)} items to read")
-    done, last = 0, time.monotonic()
+        return _run_ocr(library, say, workers)
+    if which == "speech":
+        return _run_speech(library, whisper_size, say)
+    raise ValueError(which)
+
+
+def _run_ocr(library: Library, say: Callable[[str], None], workers: int | None) -> int:
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+
+    _ocr_reader()  # fail fast with a helpful message if the extra is missing
+    thumbs = thumbs_dir(library.path)
+    todo = library.pending_pass("ocr")
+    say(f"ocr: {len(todo)} items to read")
+    jobs = []
     for media_id in todo:
-        try:
-            if which == "ocr":
-                rows = []
-                positions = [
-                    r[0]
-                    for r in library.db.execute(
-                        "SELECT pos FROM frames WHERE media_id=? ORDER BY pos", (media_id,)
-                    )
-                ]
-                for pos in positions[:8]:
-                    image = thumbs / f"{media_id}_{pos}.jpg"
-                    if not image.exists():
-                        continue
-                    found, _ = reader(str(image))
-                    words = [r[1] for r in found or [] if len(r[1]) >= 3 and r[2] >= 0.7]
-                    if words:
-                        rows.append((pos, None, None, " ".join(words)[:500]))
+        positions = [
+            r[0]
+            for r in library.db.execute(
+                "SELECT pos FROM frames WHERE media_id=? ORDER BY pos LIMIT 8", (media_id,)
+            )
+        ]
+        images = [(p, str(thumbs / f"{media_id}_{p}.jpg")) for p in positions]
+        jobs.append((media_id, [(p, i) for p, i in images if Path(i).exists()]))
+    done, last = 0, time.monotonic()
+    workers = workers or max(2, min(8, (os.cpu_count() or 4) // 2))
+    with ProcessPoolExecutor(workers) as pool:
+        futures = [pool.submit(_ocr_item, m, imgs) for m, imgs in jobs]
+        for future in as_completed(futures):
+            try:
+                media_id, rows = future.result()
                 library.set_texts(media_id, "ocr", rows)
-            else:
-                path = library.first_path(media_id)
-                if not path:
-                    continue
-                audio = audio_16k(path)
-                rows = []
-                if len(audio) > 8000 and float(np.max(np.abs(audio))) > 0.01:
-                    for i, seg in enumerate(reader.transcribe(audio, no_context=True)):
-                        text = seg.text.strip()
-                        if len(text) > 1 and not _NOISE.match(text):
-                            rows.append((i, seg.t0 / 100, seg.t1 / 100, text))
-                library.set_texts(media_id, "speech", rows)
-            done += 1
-        except Exception as exc:  # keep going; the item stays pending for a later run
-            say(f"  skipped {media_id}: {type(exc).__name__}: {str(exc)[:120]}")
-        if time.monotonic() - last > 10:
-            say(f"  {which}: {done}/{len(todo)}")
-            last = time.monotonic()
+                done += 1
+            except Exception as exc:  # the item stays pending for a later run
+                say(f"  skipped: {type(exc).__name__}: {str(exc)[:120]}")
+            if time.monotonic() - last > 10:
+                say(f"  ocr: {done}/{len(jobs)}")
+                last = time.monotonic()
     return done
 
 
-def thumbs_for(library: Library) -> Path:
-    return thumbs_dir(library.path)
+def _run_speech(library: Library, whisper_size: str, say: Callable[[str], None]) -> int:
+    reader = _speech_model(whisper_size)
+    todo = library.pending_pass("speech", kind="video")
+    say(f"speech: {len(todo)} videos to transcribe")
+    done, last = 0, time.monotonic()
+    for media_id in todo:
+        try:
+            path = library.first_path(media_id)
+            if not path:
+                continue
+            audio = audio_16k(path)
+            rows = []
+            if len(audio) > 8000 and float(np.max(np.abs(audio))) > 0.01:
+                segments = reader.transcribe(audio, language="auto", no_context=True)
+                for i, seg in enumerate(segments):
+                    text = seg.text.strip()
+                    if len(text) > 1 and not _NOISE.match(text):
+                        rows.append((i, seg.t0 / 100, seg.t1 / 100, text))
+            library.set_texts(media_id, "speech", rows)
+            done += 1
+        except Exception as exc:  # the item stays pending for a later run
+            say(f"  skipped {media_id}: {type(exc).__name__}: {str(exc)[:120]}")
+        if time.monotonic() - last > 10:
+            say(f"  speech: {done}/{len(todo)}")
+            last = time.monotonic()
+    return done
