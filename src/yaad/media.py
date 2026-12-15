@@ -26,6 +26,7 @@ except ImportError:  # pragma: no cover - pillow-heif is a hard dependency, but 
 
 PHOTO_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".tif", ".tiff", ".bmp", ".gif"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v", ".mkv", ".webm", ".avi", ".3gp", ".mts"}
+PREVIEWS_MARKER = ".yaad-previews"  # dropped into every previews folder yaad creates
 THUMB_EDGE = 640  # long edge of the stored preview, enough for search results and OCR
 
 
@@ -70,6 +71,12 @@ def discover(
     for root in roots:
         root = root.expanduser().resolve()
         candidates = [root] if root.is_file() else sorted(root.rglob("*"))
+        # Never index any yaad library's previews (marked folders, or <name>-thumbs that sit
+        # next to <name>.db), even when several libraries share a photo folder.
+        derived = {p.parent for p in candidates if p.name == PREVIEWS_MARKER}
+        derived |= {
+            p.parent / f"{p.stem}-thumbs" for p in candidates if p.suffix == ".db" and p.is_file()
+        }
         stills: set[tuple[Path, str]] = set()
         if not live_clips:
             stills = {
@@ -81,6 +88,8 @@ def discover(
             if any(part.startswith(".") for part in path.relative_to(root.parent).parts[:-1]):
                 continue
             if any(s == path or s in path.parents for s in skip):
+                continue
+            if any(d in path.parents for d in derived):
                 continue
             if exclude and _excluded(path, root, exclude):
                 continue

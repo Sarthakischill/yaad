@@ -101,7 +101,10 @@ yaad search street food --after 2026-12-01 --from Sam
 | `yaad stats [--errors]` | What's in the library and what failed. |
 | `yaad model --list` | Available models: `siglip2` (default), `siglip2-large`, `siglip2-so400m`, `clip`. |
 
-Use `--db path/to/library.db` to keep separate libraries, for example one per trip.
+Use `--db path/to/library.db` to keep separate libraries, for example one per trip. Each library
+keeps its previews in a `<name>-thumbs` folder next to the `.db` file. It's tidiest to keep library
+files outside the folders you index. If you don't, yaad recognizes its own previews and skips them,
+even when several libraries share a folder.
 
 ## How it works
 

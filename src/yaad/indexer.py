@@ -74,6 +74,7 @@ def index(
     library.check_model(encoder.id)
     thumbs = thumbs_dir(library.path)
     thumbs.mkdir(parents=True, exist_ok=True)
+    (thumbs / media.PREVIEWS_MARKER).touch()
     report = Report()
     roots = list(roots)
     skip = [thumbs, library.path]  # never index yaad's own previews

@@ -186,3 +186,19 @@ def test_library_inside_the_photo_folder_still_indexes_photos(tmp_path, encoder)
     assert lib.stats()["photos"] == 1  # the photo, but none of yaad's own previews
     index(lib, [root], encoder, progress=lambda _m: None, processes=False)
     assert lib.stats()["files"] == 1
+
+
+def test_two_libraries_in_one_folder_never_index_each_others_previews(tmp_path, encoder):
+    root = tmp_path / "shared"
+    make_photo(root / "photos" / "a.jpg", "red")
+    first = Library(root / "first.db")
+    index(first, [root], encoder, progress=lambda _m: None, processes=False)
+    second = Library(root / "second.db")
+    index(second, [root], encoder, progress=lambda _m: None, processes=False)
+    assert first.stats()["files"] == 1
+    assert second.stats()["files"] == 1  # not first-thumbs/*.jpg
+    # previews from older versions have no marker; the <name>-thumbs pattern still applies
+    (root / "first-thumbs" / ".yaad-previews").unlink()
+    third = Library(tmp_path / "elsewhere" / "third.db")
+    index(third, [root], encoder, progress=lambda _m: None, processes=False)
+    assert third.stats()["files"] == 1
