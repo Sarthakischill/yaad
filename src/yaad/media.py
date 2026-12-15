@@ -5,6 +5,7 @@ Originals are only ever opened for reading. yaad never moves, renames or edits t
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import math
 import re
@@ -52,14 +53,20 @@ def kind_of(path: Path) -> str | None:
 
 
 def discover(
-    roots: Iterable[Path], skip: Iterable[Path] = (), live_clips: bool = False
+    roots: Iterable[Path],
+    skip: Iterable[Path] = (),
+    live_clips: bool = False,
+    exclude: Iterable[str] = (),
 ) -> Iterator[Path]:
     """Yield every photo and video under the given folders (or files), skipping hidden files.
 
     The short motion clip of a Live Photo (IMG_1234.HEIC + IMG_1234.MOV) is skipped by
     default, since the still already represents it. Pass live_clips=True to keep them.
+    `exclude` holds glob patterns matched against each path relative to its root, e.g.
+    "360/*" or "*.insv"; a pattern without "/" also matches any single folder name.
     """
     skip = [s.resolve() for s in skip]
+    exclude = list(exclude)
     for root in roots:
         root = root.expanduser().resolve()
         candidates = [root] if root.is_file() else sorted(root.rglob("*"))
@@ -75,11 +82,23 @@ def discover(
                 continue
             if any(s == path or s in path.parents for s in skip):
                 continue
+            if exclude and _excluded(path, root, exclude):
+                continue
             kind = kind_of(path)
             if kind == "video" and (path.parent, path.stem.lower()) in stills:
                 continue
             if kind:
                 yield path
+
+
+def _excluded(path: Path, root: Path, patterns: list[str]) -> bool:
+    rel = path.relative_to(root) if root != path else Path(path.name)
+    for pattern in patterns:
+        if fnmatch.fnmatch(rel.as_posix(), pattern) or fnmatch.fnmatch(path.name, pattern):
+            return True
+        if "/" not in pattern and any(fnmatch.fnmatch(part, pattern) for part in rel.parts[:-1]):
+            return True
+    return False
 
 
 def fingerprint(path: Path, size: int) -> str:

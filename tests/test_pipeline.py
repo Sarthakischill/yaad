@@ -157,3 +157,22 @@ def test_explicit_word_query_returns_only_exact_matches(tmp_path, library_dir, e
     # nothing transcribed says this: fall back to the visual ranking, marked as such
     fallback = searcher.search("when someone said red", limit=3)
     assert fallback and all(h.match == "visual" for h in fallback)
+
+
+def test_moving_files_relinks_without_reindexing(tmp_path, library_dir, encoder):
+    lib = build(tmp_path, [library_dir], encoder)
+    moved = tmp_path / "Media"
+    shutil.move(str(library_dir), str(moved))
+    report = index(lib, [moved], encoder, progress=lambda _m: None, processes=False)
+    assert report.indexed == 0 and report.duplicates == 4
+    assert lib.prune([library_dir]) == 4
+    assert lib.stats()["files"] == 4 and lib.stats()["photos"] == 3
+
+
+def test_exclude_patterns(tmp_path):
+    root = tmp_path / "lib"
+    make_photo(root / "keep.jpg", "red")
+    make_photo(root / "360" / "pano.jpg", "red")
+    make_photo(root / "a" / "b.insp.jpg", "red")
+    found = sorted(p.name for p in media.discover([root], exclude=["360", "*.insp.jpg"]))
+    assert found == ["keep.jpg"]

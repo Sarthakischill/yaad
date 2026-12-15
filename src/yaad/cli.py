@@ -50,6 +50,7 @@ def cmd_index(args) -> int:
         limit=args.limit,
         source=args.source,
         live_clips=args.live_clips,
+        exclude=args.exclude,
     )
     if args.prune:
         removed = library.prune(roots)
@@ -137,6 +138,13 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_prune(args) -> int:
+    library = _library(args)
+    removed = library.prune([Path(p) for p in args.folders])
+    print(f"Forgot {removed} files under those folders that no longer exist.")
+    return 0
+
+
 def cmd_stats(args) -> int:
     library = _library(args, readonly=True)
     print(json.dumps(library.stats(), indent=2))
@@ -211,6 +219,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("passes", nargs="+", choices=["ocr", "speech"])
     s.add_argument("--whisper", default="base", help="whisper model size (tiny, base, small)")
     s.set_defaults(func=cmd_enrich)
+
+    s = sub.add_parser("prune", help="forget files under these folders that were moved or deleted")
+    s.add_argument("folders", nargs="+")
+    s.set_defaults(func=cmd_prune)
 
     s = sub.add_parser("stats", help="library summary")
     s.add_argument("--errors", action="store_true", help="list files that failed")

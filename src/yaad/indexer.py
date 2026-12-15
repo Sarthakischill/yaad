@@ -67,6 +67,7 @@ def index(
     source: str | None = None,
     live_clips: bool = False,
     processes: bool = True,
+    exclude: Iterable[str] = (),
 ) -> Report:
     started = time.monotonic()
     say = progress or (lambda msg: print(msg, file=sys.stderr, flush=True))
@@ -81,7 +82,7 @@ def index(
     todo: list[_Job] = []
     later: list[_Job] = []  # copies of content that is itself new in this run
     claimed: set[str] = set()
-    for path in media.discover(roots, skip=skip, live_clips=live_clips):
+    for path in media.discover(roots, skip=skip, live_clips=live_clips, exclude=exclude):
         if limit and len(todo) >= limit:
             break
         report.seen += 1
