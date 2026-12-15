@@ -93,13 +93,22 @@ yaad search street food --after 2026-12-01 --from Sam
 
 | Command | What it does |
 | --- | --- |
-| `yaad index <folders…>` | Add photos and videos. `--from NAME` labels them, `--prune` forgets deleted files, `--live-clips` keeps Live Photo motion clips. |
+| `yaad index <folders…>` | Add photos and videos. `--from NAME` labels them, `--exclude PATTERN` skips paths, `--prune` forgets deleted files, `--live-clips` keeps Live Photo motion clips. |
 | `yaad search <words…>` | Search from the terminal. Filters: `--kind photo\|video`, `--tag`, `--from`, `--after/--before YYYY-MM-DD`, `--like ID`, `--json`. |
 | `yaad serve` | The search page, on `127.0.0.1:7860` by default. |
-| `yaad enrich ocr speech` | Read text in images (`[ocr]` extra) and transcribe videos (`[speech]` extra). Safe to interrupt. |
+| `yaad enrich ocr speech` | Read text in images (`[ocr]` extra) and transcribe videos (`[speech]` extra). `--hd` reads photo originals at 1600px to find small text (slower). Safe to interrupt. |
 | `yaad tag` | Recompute automatic categories after editing [`tags.py`](src/yaad/tags.py). |
 | `yaad stats [--errors]` | What's in the library and what failed. |
 | `yaad model --list` | Available models: `siglip2` (default), `siglip2-large`, `siglip2-so400m`, `clip`. |
+| `yaad prune <folders…>` | Forget files under these folders that were moved or deleted. |
+
+**Experimental** (being evaluated, may change or become defaults):
+
+| Command | What it does |
+| --- | --- |
+| `yaad add-model clip` / `index --also clip` | Store a second model's vectors in the same library and blend both into every search. |
+| `yaad reembed --to MODEL --out NEW.db` | Copy a library onto another model by re-encoding its previews, without re-reading originals. |
+| `yaad search --blend OTHER.db[:W[:W2]]` | Blend in a separate library built with `reembed`; `W2` applies to queries that aren't plain English. |
 
 Use `--db path/to/library.db` to keep separate libraries, for example one per trip. Each library
 keeps its previews in a `<name>-thumbs` folder next to the `.db` file. It's tidiest to keep library
