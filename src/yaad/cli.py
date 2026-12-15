@@ -191,6 +191,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="label these files with who they came from, e.g. a friend's name",
     )
     s.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        metavar="PATTERN",
+        help="skip matching paths, e.g. --exclude 360 --exclude '*.insv' (repeatable)",
+    )
+    s.add_argument(
         "--live-clips", action="store_true", help="also index the short motion clips of Live Photos"
     )
     s.set_defaults(func=cmd_index)
@@ -237,12 +244,24 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    import sqlite3
+    import urllib.error
+
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
     except KeyboardInterrupt:
         print("\nStopped. Progress so far is saved.", file=sys.stderr)
         return 130
+    except sqlite3.DatabaseError as exc:
+        raise SystemExit(
+            f"Can't read the library ({exc}). Is --db pointing at a yaad library file?"
+        ) from exc
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        raise SystemExit(
+            f"Couldn't download the search model ({exc}). Check your internet connection, "
+            "or copy the model files over and run `yaad model <name> --install-from FOLDER`."
+        ) from exc
 
 
 if __name__ == "__main__":

@@ -2,8 +2,8 @@
 
 <p align="center">
   <b>Search your photos and videos by what's in them.</b><br>
-  “sunset from a boat” · “street food at night” · “when someone said let's go” · “बारिश में सड़क”<br>
-  Runs entirely on your computer. Nothing is uploaded, ever.
+  “sunset from a boat” · “street food at night” · “when someone said let's go” · “झरना”<br>
+  Runs on your computer. Your photos and videos are never uploaded.
 </p>
 
 <p align="center">
@@ -16,8 +16,8 @@
 ---
 
 *Yaad* (याद) is Hindi for *memory*. You remember the moment, not the filename.
-Point yaad at a folder, and a few minutes later you can describe any photo or any moment inside
-a video in your own words, in your own language, and jump straight to it.
+Point yaad at a folder, and a few minutes later you can search it by describing what you remember,
+in plain words and in many languages, and open the photo or the video near the matching moment.
 
 ```console
 $ pipx install "yaad-search[all] @ git+https://github.com/Sarthakischill/yaad"
@@ -32,10 +32,10 @@ yaad is running at http://127.0.0.1:7860
 
 - **Describe it, find it.** Searches by meaning, not tags or filenames: *“the chaotic scooter traffic”*,
   *“kids jumping into a pool”*, *“a plate of noodles”*.
-- **Finds the moment inside videos.** Every video is sampled into keyframes, each one is searchable,
-  and results open the video at the right second.
-- **Speaks your language.** The default model is multilingual, so *“bãi biển”*, *“समुद्र तट”* and
-  *“beach”* all work.
+- **Finds moments inside videos.** Each video is sampled into keyframes (about one per shot),
+  each one is searchable, and results open the video at that keyframe's time.
+- **Understands many languages.** The default model is multilingual, so *“bãi biển”* (Vietnamese),
+  *“झरना”* (Hindi) and *“beach”* all work. English queries are the most accurate.
 - **Reads signs and hears speech** (optional). Text in photos (menus, signs, tickets) and words
   spoken in videos become searchable: *“the sign that says Pho 24”*, *“when someone said get lost”*.
   Spoken matches jump to the second it was said.
@@ -49,16 +49,24 @@ yaad is running at http://127.0.0.1:7860
 
 ## Install
 
+You need **Python 3.10 or newer** and **Git** (to install straight from GitHub). macOS, Linux and
+Windows work. You don't need FFmpeg: video decoding ships inside the PyAV package.
+
 ```bash
-# everything: search, OCR and speech
+# everything: search, OCR and speech (recommended)
 pipx install "yaad-search[all] @ git+https://github.com/Sarthakischill/yaad"
 
 # or with pip, search only
 pip install "yaad-search @ git+https://github.com/Sarthakischill/yaad"
 ```
 
-Python 3.10+ on macOS, Linux or Windows. The search model downloads once on first use
-(about 410 MB) and is verified by checksum; after that yaad works fully offline.
+The search model downloads once on first use (about 410 MB, checked against a SHA-256 hash).
+The speech extra downloads its own whisper model (about 140 MB) the first time you run
+`yaad enrich speech`. After that, yaad works without an internet connection.
+
+**Offline machines:** run `yaad model siglip2` on a connected computer, copy the folder it prints
+(under `~/.cache/yaad/models/`) to the offline one, then run
+`yaad model siglip2 --install-from <that folder>` there. Every file is verified before use.
 
 ## Use
 
@@ -117,6 +125,24 @@ Use `--db path/to/library.db` to keep separate libraries, for example one per tr
   penalties mean the same thing for every model.
 - **Storage.** One SQLite file plus a folder of small previews, next to it. Back it up, delete it,
   or move it.
+
+## Limitations
+
+Honest notes from testing on a real 5,700-item trip library:
+
+- **It's good, not magic.** On a private benchmark of 40 realistic held-out queries, about half of
+  the top-10 results were relevant (184 of 400, or 46%, with the default settings). Clear scenes such as
+  waterfalls, night streets, groups of people and sunsets work well. Small or rare things, vague
+  moods, and the difference between similar activities are much weaker.
+- **Videos are searched through still keyframes.** Scenes and objects work. Actions that only show
+  up as movement are harder, and a hit opens the video at the keyframe, not at an exact second.
+- **Text reading (OCR) works best on Latin script.** Vietnamese accents can be dropped, and
+  Devanagari or other scripts aren't read.
+- **Speech transcription** uses whisper `base` by default (`--whisper small` is more accurate and
+  slower), and transcripts are only as good as the audio.
+- **Exact-words queries** (“a sign that says …”, “when someone said …”) return only items that
+  contain those words. If none do, yaad falls back to normal search and marks the results as
+  visual matches.
 
 ## Privacy
 
