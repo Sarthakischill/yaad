@@ -118,7 +118,7 @@ class Searcher:
         self.library = library
         self.encoder = encoder
         self._lock = threading.Lock()
-        self.partners: list[tuple[Searcher, float]] = []
+        self.partners: list[tuple[Searcher, float, str]] = []
         self.reload()
 
     def reload(self) -> None:
@@ -172,36 +172,50 @@ class Searcher:
             raise KeyError(media_id)
         return unit(self.mat[rows].mean(axis=0))
 
-    def _visual(self, query, like, prompts, feedback, feedback_weight):
-        """Per-item visual scores (z-scores minus the frame-count penalty) and best frame rows."""
+    def _frame_z(self, query, like, prompts, feedback, feedback_weight) -> np.ndarray:
+        """Similarity of every frame to the query, as z-scores across the library."""
         vec = self.similar_vector(like) if like else self.query_vector(query, prompts)
         scores = self.mat @ vec
         if feedback and not like:
             vec = self._feedback(vec, scores, feedback, feedback_weight)
             scores = self.mat @ vec
+        return (scores - scores.mean()) / (float(scores.std()) or 1.0)
+
+    def _items(self, z: np.ndarray) -> tuple[dict[str, float], dict[str, int]]:
+        """Best frame per item, and its score minus the frame-count penalty."""
         best: dict[str, int] = {}
-        for row in np.argsort(-scores):
+        for row in np.argsort(-z):
             media_id = self.ids[row]
             if media_id not in best:
                 best[media_id] = row
-        mean = float(scores.mean())
-        spread = float(scores.std()) or 1.0
         visual = {
-            m: (float(scores[r]) - mean) / spread
-            - FRAME_PENALTY * float(np.log(self.frame_counts.get(m, 1)))
+            m: float(z[r]) - FRAME_PENALTY * float(np.log(self.frame_counts.get(m, 1)))
             for m, r in best.items()
         }
         return visual, best
 
-    def add_partner(self, other: Searcher, weight: float) -> None:
-        """Blend in another library built from the same media with a different model.
+    def add_partner(self, other: Searcher, weight: float, mode: str = "frame") -> None:
+        """Blend in another library made from the same frames with a different model.
 
-        Scores become (1 - weight) * this + weight * other, both as z-scores. The other
-        library must share media ids, e.g. one made with `yaad reembed`.
+        The libraries must hold exactly the same frames (e.g. one made with `yaad reembed`);
+        anything else is refused. In "frame" mode, each frame's z-score is blended first and
+        the best blended frame is picked per item, so a video opens on the frame that matched.
+        "item" mode blends each library's per-item best score instead (the earlier method).
         """
         if not 0 < weight < 1:
             raise ValueError("weight must be between 0 and 1")
-        self.partners.append((other, weight))
+        if mode not in ("frame", "item"):
+            raise ValueError("mode must be 'frame' or 'item'")
+        same = (
+            len(self.ids) == len(other.ids)
+            and bool(np.all(self.ids == other.ids))
+            and bool(np.array_equal(self.pos, other.pos))
+        )
+        if not same:
+            raise ValueError(
+                "the other library doesn't hold the same frames; build it with `yaad reembed`"
+            )
+        self.partners.append((other, weight, mode))
 
     def search(
         self,
@@ -229,10 +243,18 @@ class Searcher:
         with self._lock:
             if not len(self.mat):
                 return []
-            visual, best = self._visual(query, like, prompts, feedback, feedback_weight)
-            for partner, weight in self.partners:
-                other, _ = partner._visual(query, like, prompts, feedback, feedback_weight)
-                visual = {m: (1 - weight) * v + weight * other.get(m, v) for m, v in visual.items()}
+            args = (query, like, prompts, feedback, feedback_weight)
+            z = self._frame_z(*args)
+            item_partners = []
+            for partner, weight, mode in self.partners:
+                if mode == "frame":
+                    z = (1 - weight) * z + weight * partner._frame_z(*args)
+                else:
+                    item_partners.append((partner, weight))
+            visual, best = self._items(z)
+            for partner, weight in item_partners:
+                other, _ = partner._items(partner._frame_z(*args))
+                visual = {m: (1 - weight) * v + weight * other[m] for m, v in visual.items()}
             # media id -> (exact?, pos, t, snippet, source)
             matches: dict[str, tuple[bool, int, float, str, str]] = {}
             if query:

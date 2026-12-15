@@ -87,10 +87,15 @@ def _add_partner(searcher, args) -> None:
     from yaad.store import Library
 
     path, _, weight = args.blend.partition(":")
+    if not Path(path).expanduser().exists():
+        raise SystemExit(f"No library at {path}")
     other = Library(Path(path).expanduser(), readonly=True)
-    searcher.add_partner(
-        Searcher(other, get_encoder(other.get_meta("model"))), float(weight or 0.25)
-    )
+    try:
+        searcher.add_partner(
+            Searcher(other, get_encoder(other.get_meta("model"))), float(weight or 0.25)
+        )
+    except ValueError as exc:
+        raise SystemExit(f"Can't blend {path}: {exc}") from exc
 
 
 def cmd_search(args) -> int:

@@ -257,3 +257,28 @@ def test_hd_ocr_loads_originals_at_bounded_size(tmp_path):
     arr = _load_for_ocr(str(big), hd=True)
     assert max(arr.shape[:2]) == HD_EDGE and arr.shape[2] == 3
     assert _load_for_ocr("preview.jpg", hd=False) == "preview.jpg"
+
+
+def test_blending_refuses_a_library_with_different_frames(tmp_path, library_dir, encoder):
+    import pytest
+
+    lib = build(tmp_path, [library_dir], encoder)
+    other_dir = tmp_path / "other"
+    make_photo(other_dir / "x.jpg", "green")
+    other = Library(tmp_path / "db2" / "other.db")
+    index(other, [other_dir], encoder, progress=lambda _m: None, processes=False)
+    with pytest.raises(ValueError):
+        Searcher(lib, encoder).add_partner(Searcher(other, encoder), 0.25)
+
+
+def test_frame_blend_keeps_video_on_its_matching_frame(tmp_path, library_dir, encoder):
+    from yaad.reembed import reembed
+
+    lib = build(tmp_path, [library_dir], encoder)
+    reembed(lib, tmp_path / "db" / "copy.db", encoder, progress=lambda _m: None)
+    copy = Searcher(Library(tmp_path / "db" / "copy.db"), encoder)
+    for mode in ("frame", "item"):
+        main = Searcher(lib, encoder)
+        main.add_partner(copy, 0.25, mode=mode)
+        blue = main.search("blue", kind="video", limit=1)[0]
+        assert blue.t >= 1.5  # the blue half of the clip, from both models
