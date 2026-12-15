@@ -183,6 +183,9 @@ MODELS["siglip2-so400m"] = _siglip2(
     256,
 )
 DEFAULT_MODEL = "siglip2"
+# New libraries also store CLIP vectors and blend 50:50: better English results for
+# about 25% more indexing time (see README, Performance).
+DEFAULT_COMPANION = "clip"
 
 
 def spec_for(key_or_id: str) -> ModelSpec:
