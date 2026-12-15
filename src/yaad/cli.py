@@ -160,7 +160,7 @@ def cmd_model(args) -> int:
     if args.list:
         for spec in MODELS.values():
             size = sum(f.size for f in spec.files) / 1e6
-            print(f"{spec.key:8s} {spec.title}  ·  {size:.0f} MB  ·  {spec.license}")
+            print(f"{spec.key:15s} {spec.title}  ·  {size:.0f} MB  ·  {spec.license}")
         return 0
     spec = spec_for(args.name)
     root = install_from(spec, Path(args.install_from)) if args.install_from else ensure_model(spec)

@@ -133,6 +133,55 @@ MODELS: dict[str, ModelSpec] = {
         text_file="text_model_quantized.onnx",
     ),
 }
+
+
+def _siglip2(key, repo_id, model_id, title, vision, text, dim, size) -> ModelSpec:
+    base = f"https://huggingface.co/onnx-community/{repo_id}/resolve/main"
+    tokenizer = MODELS["siglip2"].files[2]  # identical Gemma tokenizer across SigLIP 2 sizes
+    return ModelSpec(
+        key=key,
+        id=model_id,
+        title=title,
+        license="Apache-2.0",
+        files=(
+            ModelFile(
+                "vision_model_quantized.onnx", f"{base}/onnx/vision_model_quantized.onnx", *vision
+            ),
+            ModelFile("text_model_quantized.onnx", f"{base}/onnx/text_model_quantized.onnx", *text),
+            ModelFile("tokenizer.json", f"{base}/tokenizer.json", tokenizer.sha256, tokenizer.size),
+        ),
+        dim=dim,
+        size=size,
+        mean=(0.5, 0.5, 0.5),
+        std=(0.5, 0.5, 0.5),
+        crop=False,
+        text_len=64,
+        pad_to_len=True,
+        vision_file="vision_model_quantized.onnx",
+        text_file="text_model_quantized.onnx",
+    )
+
+
+MODELS["siglip2-large"] = _siglip2(
+    "siglip2-large",
+    "siglip2-large-patch16-256-ONNX",
+    "siglip2-l16-256-q8",
+    "SigLIP 2 large/16 (multilingual, more accurate, slower)",
+    ("eac0705a7810a6518359899788c54e5be911be5b06591b47c1a9bfff9996c932", 319_618_816),
+    ("e87f841fd9ceca9532f759e976d417374cd20dbe0290eb80203bdd3e001e0ac9", 568_343_664),
+    1024,
+    256,
+)
+MODELS["siglip2-so400m"] = _siglip2(
+    "siglip2-so400m",
+    "siglip2-so400m-patch16-256-ONNX",
+    "siglip2-so400m-p16-256-q8",
+    "SigLIP 2 so400m/16 (multilingual, most accurate, slowest)",
+    ("af7e7692555e9e34d47bf637fc3628cd41c0652ecccd35aee74b1e2c1537a212", 432_227_061),
+    ("189f41c153c7a914b67ee3f8aff2b90d6deacf280a504284b4004257cebf9066", 711_126_655),
+    1152,
+    256,
+)
 DEFAULT_MODEL = "siglip2"
 
 
