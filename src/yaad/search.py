@@ -193,10 +193,31 @@ class Searcher:
     def __len__(self) -> int:
         return len(self.kinds)
 
-    def query_vector(self, query: str, prompts: tuple[str, ...] | None = None) -> np.ndarray:
+    def query_vector(
+        self, query: str, prompts: tuple[str, ...] | None = None, expand: float = 0.0
+    ) -> np.ndarray:
+        """Embedding of the query over the prompt templates.
+
+        With expand > 0, everyday variants of known concepts (see concepts.py) are averaged
+        in with that total weight, e.g. 0.5 gives the variants as much say as the query.
+        """
         templates = prompts or PROMPTS
-        vecs = np.stack([self.encoder.encode_text(p.format(query)) for p in templates])
-        return unit(vecs.mean(axis=0))
+        base = unit(
+            np.stack([self.encoder.encode_text(p.format(query)) for p in templates]).mean(0)
+        )
+        if expand <= 0:
+            return base
+        from yaad.concepts import expand as variants
+
+        alts = variants(query)
+        if not alts:
+            return base
+        alt = unit(
+            np.stack([self.encoder.encode_text(p.format(a)) for a in alts for p in templates]).mean(
+                0
+            )
+        )
+        return unit((1 - expand) * base + expand * alt)
 
     def _feedback(self, vec: np.ndarray, scores: np.ndarray, k: int, weight: float) -> np.ndarray:
         """Pseudo-relevance feedback: nudge the query toward its own top-k distinct items."""
@@ -218,9 +239,9 @@ class Searcher:
             raise KeyError(media_id)
         return unit(self.mat[rows].mean(axis=0))
 
-    def _frame_z(self, query, like, prompts, feedback, feedback_weight) -> np.ndarray:
+    def _frame_z(self, query, like, prompts, feedback, feedback_weight, expand=0.0) -> np.ndarray:
         """Similarity of every frame to the query, as z-scores across the library."""
-        vec = self.similar_vector(like) if like else self.query_vector(query, prompts)
+        vec = self.similar_vector(like) if like else self.query_vector(query, prompts, expand)
         scores = self.mat @ vec
         if feedback and not like:
             vec = self._feedback(vec, scores, feedback, feedback_weight)
@@ -291,6 +312,7 @@ class Searcher:
         prompts: tuple[str, ...] | None = None,
         feedback: int = 0,
         feedback_weight: float = 0.5,
+        expand: float = 0.0,
     ) -> list[Hit]:
         """Rank the library for a text query (or `like`, an item id).
 
@@ -302,7 +324,7 @@ class Searcher:
         with self._lock:
             if not len(self.mat):
                 return []
-            args = (query, like, prompts, feedback, feedback_weight)
+            args = (query, like, prompts, feedback, feedback_weight, expand)
             z = self._frame_z(*args)
             item_partners = []
             english = looks_english(query or "")

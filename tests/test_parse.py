@@ -27,3 +27,12 @@ def test_norm_keeps_indic_marks_and_unifies_apostrophes():
     assert norm("दोस्तों के साथ") == "दोस्तों के साथ"
     assert norm("Let’s  GO!!") == "let's go"
     assert norm("Bãi Biển") == "bãi biển"
+
+
+def test_concept_expansion():
+    from yaad.concepts import expand
+
+    assert "beer at a bar" in expand("drinks at a bar")
+    assert all("food" not in v or "street" not in v for v in expand("street food at night"))
+    assert expand("street food at night")[0] == "a food stall at night"
+    assert expand("a quiet moment") == []
