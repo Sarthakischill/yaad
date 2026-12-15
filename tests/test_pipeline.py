@@ -282,3 +282,19 @@ def test_frame_blend_keeps_video_on_its_matching_frame(tmp_path, library_dir, en
         main.add_partner(copy, 0.25, mode=mode)
         blue = main.search("blue", kind="video", limit=1)[0]
         assert blue.t >= 1.5  # the blue half of the clip, from both models
+
+
+def test_language_aware_blend_uses_primary_only_for_non_english(tmp_path, library_dir, encoder):
+    from yaad.reembed import reembed
+    from yaad.search import looks_english
+
+    assert looks_english("street food at night")
+    assert not looks_english("bãi biển") and not looks_english("झरना")
+    lib = build(tmp_path, [library_dir], encoder)
+    reembed(lib, tmp_path / "db" / "copy.db", encoder, progress=lambda _m: None)
+    main = Searcher(lib, encoder)
+    main.add_partner(
+        Searcher(Library(tmp_path / "db" / "copy.db"), encoder), 0.75, other_language_weight=0
+    )
+    assert main.search("blue ✓", kind="photo", limit=1)[0].path.endswith("blue_sea.jpg")
+    assert main.search("blue", kind="photo", limit=1)[0].path.endswith("blue_sea.jpg")

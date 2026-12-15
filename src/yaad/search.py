@@ -86,6 +86,14 @@ def parse(query: str) -> tuple[str | None, str] | None:
     return None
 
 
+def looks_english(text: str) -> bool:
+    """True if the query uses only plain ASCII (no accents, no non-Latin script).
+
+    A cheap proxy for "English": it treats accent-free Vietnamese ("bai bien") as English.
+    """
+    return all(ord(ch) < 128 for ch in text)
+
+
 def _contains(body_norm: str, phrase: str) -> bool:
     return f" {phrase} " in f" {body_norm} "
 
@@ -118,7 +126,7 @@ class Searcher:
         self.library = library
         self.encoder = encoder
         self._lock = threading.Lock()
-        self.partners: list[tuple[Searcher, float, str]] = []
+        self.partners: list[tuple[Searcher, float, str, float | None]] = []
         self.reload()
 
     def reload(self) -> None:
@@ -194,28 +202,41 @@ class Searcher:
         }
         return visual, best
 
-    def add_partner(self, other: Searcher, weight: float, mode: str = "frame") -> None:
+    def add_partner(
+        self,
+        other: Searcher,
+        weight: float,
+        mode: str = "frame",
+        other_language_weight: float | None = None,
+    ) -> None:
         """Blend in another library made from the same frames with a different model.
 
         The libraries must hold exactly the same frames (e.g. one made with `yaad reembed`);
         anything else is refused. In "frame" mode, each frame's z-score is blended first and
         the best blended frame is picked per item, so a video opens on the frame that matched.
         "item" mode blends each library's per-item best score instead (the earlier method).
+
+        `other_language_weight` applies instead of `weight` when the query isn't plain
+        English (see looks_english); 0 means use this library alone for those queries.
+        That suits pairing a multilingual model with an English-only one such as CLIP.
         """
         if not 0 < weight < 1:
             raise ValueError("weight must be between 0 and 1")
+        if other_language_weight is not None and not 0 <= other_language_weight < 1:
+            raise ValueError("other_language_weight must be in [0, 1)")
         if mode not in ("frame", "item"):
             raise ValueError("mode must be 'frame' or 'item'")
         same = (
             len(self.ids) == len(other.ids)
             and bool(np.all(self.ids == other.ids))
             and bool(np.array_equal(self.pos, other.pos))
+            and bool(np.allclose(self.t, other.t))
         )
         if not same:
             raise ValueError(
                 "the other library doesn't hold the same frames; build it with `yaad reembed`"
             )
-        self.partners.append((other, weight, mode))
+        self.partners.append((other, weight, mode, other_language_weight))
 
     def search(
         self,
@@ -246,7 +267,12 @@ class Searcher:
             args = (query, like, prompts, feedback, feedback_weight)
             z = self._frame_z(*args)
             item_partners = []
-            for partner, weight, mode in self.partners:
+            english = looks_english(query or "")
+            for partner, weight, mode, other_language_weight in self.partners:
+                if not english and other_language_weight is not None and not like:
+                    weight = other_language_weight
+                if weight == 0:
+                    continue
                 if mode == "frame":
                     z = (1 - weight) * z + weight * partner._frame_z(*args)
                 else:

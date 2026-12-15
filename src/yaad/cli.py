@@ -86,13 +86,16 @@ def _add_partner(searcher, args) -> None:
     from yaad.search import Searcher
     from yaad.store import Library
 
-    path, _, weight = args.blend.partition(":")
+    path, _, weights = args.blend.partition(":")
+    weight, _, other_weight = weights.partition(":")
     if not Path(path).expanduser().exists():
         raise SystemExit(f"No library at {path}")
     other = Library(Path(path).expanduser(), readonly=True)
     try:
         searcher.add_partner(
-            Searcher(other, get_encoder(other.get_meta("model"))), float(weight or 0.25)
+            Searcher(other, get_encoder(other.get_meta("model"))),
+            float(weight or 0.25),
+            other_language_weight=float(other_weight) if other_weight else None,
         )
     except ValueError as exc:
         raise SystemExit(f"Can't blend {path}: {exc}") from exc
@@ -249,7 +252,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--blend",
         metavar="DB[:WEIGHT]",
-        help="experimental: mix in a library made with `yaad reembed` (default 0.25)",
+        help="experimental: mix in a library made with `yaad reembed`. WEIGHT (default 0.25) "
+        "may be W or W:W2, where W2 applies to queries that aren't plain English",
     )
     s.add_argument("query", nargs="*")
     s.add_argument("--like", metavar="ID", help="find items similar to this item id")
@@ -266,7 +270,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--blend",
         metavar="DB[:WEIGHT]",
-        help="experimental: mix in a library made with `yaad reembed` (default 0.25)",
+        help="experimental: mix in a library made with `yaad reembed`. WEIGHT (default 0.25) "
+        "may be W or W:W2, where W2 applies to queries that aren't plain English",
     )
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=7860)
