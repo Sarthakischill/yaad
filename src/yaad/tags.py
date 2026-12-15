@@ -28,9 +28,8 @@ LABELS: dict[str, tuple[str, ...]] = {
     "food": ("a plate of food", "a meal on a table"),
     "street food": ("street food being cooked", "a street food stall"),
     "drinks & cafe": ("coffee or drinks in a cafe", "a cafe interior"),
-    "group photo": ("a group of friends posing for a photo", "a group selfie"),
-    "selfie": ("a selfie of one person",),
-    "portrait": ("a portrait of a person",),
+    "group photo": ("a group of friends posing together for a photo", "a group selfie"),
+    "people": ("a person posing for a photo", "a portrait of a person", "a selfie"),
     "party & nightlife": ("a party with people dancing", "a bar at night"),
     "hotel & room": ("a hotel room", "a bedroom interior"),
     "pool": ("a swimming pool",),
@@ -45,21 +44,36 @@ LABELS: dict[str, tuple[str, ...]] = {
     "sports & adventure": ("people doing an adventure sport", "hiking on a trail"),
 }
 
+# Generic descriptions that absorb ordinary photos, so that a weak match to some real
+# label isn't forced. They are never shown as categories.
+DECOYS: dict[str, tuple[str, ...]] = {
+    "_photo": ("a photo", "a picture"),
+    "_people": ("a photo of people", "people standing"),
+    "_scene": ("an everyday scene",),
+}
+
 MIN_PROB = 0.30  # keep any label at least this likely
 MIN_TOP = 0.15  # always keep the best label if it reaches this
+SHARPNESS = 3.0  # softmax sharpness, applied to library-normalized scores (model-independent)
 
 
 def label_matrix(encoder: Encoder) -> tuple[list[str], np.ndarray]:
-    names = list(LABELS)
+    labels = {**LABELS, **DECOYS}
+    names = list(labels)
     vecs = np.stack(
-        [unit(np.mean([encoder.encode_text(d) for d in LABELS[n]], axis=0)) for n in names]
+        [unit(np.mean([encoder.encode_text(d) for d in labels[n]], axis=0)) for n in names]
     )
     return names, vecs
 
 
-def classify(vectors: np.ndarray, label_vecs: np.ndarray, temperature: float = 100.0) -> np.ndarray:
-    """Softmax over labels for each row: (rows, labels) probabilities."""
-    logits = temperature * (vectors @ label_vecs.T)
+def classify(vectors: np.ndarray, label_vecs: np.ndarray, sharpness: float = SHARPNESS):
+    """Softmax over labels for each row: (rows, labels) probabilities.
+
+    Similarities are first standardized over the whole matrix, because models differ a lot
+    in their raw score range (CLIP vs SigLIP).
+    """
+    sims = vectors @ label_vecs.T
+    logits = (sims - sims.mean()) / (sims.std() or 1.0) * sharpness
     logits -= logits.max(axis=1, keepdims=True)
     probs = np.exp(logits)
     return probs / probs.sum(axis=1, keepdims=True)
@@ -77,10 +91,10 @@ def tag_library(library: Library, encoder: Encoder) -> list[tuple[str, int]]:
         per_item[media_id] = probs[row] if cur is None else np.maximum(cur, probs[row])
     rows: list[tuple[str, str, float]] = []
     for media_id, p in per_item.items():
-        keep = [i for i in np.argsort(-p) if p[i] >= MIN_PROB]
-        top = int(np.argmax(p))
-        if not keep and p[top] >= MIN_TOP:
-            keep = [top]
+        real = [i for i in np.argsort(-p) if not names[i].startswith("_")]
+        keep = [i for i in real if p[i] >= MIN_PROB]
+        if not keep and p[real[0]] >= MIN_TOP:
+            keep = [real[0]]
         rows.extend((media_id, names[i], round(float(p[i]), 4)) for i in keep[:3])
     library.set_tags(rows)
     return library.tag_counts()
