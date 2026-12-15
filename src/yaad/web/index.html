@@ -134,11 +134,12 @@ async function run() {
   const params = new URLSearchParams();
   if (state.like) params.set("like", state.like); else if (state.q) params.set("q", state.q);
   else if (state.tag) params.set("q", state.tag);
+  const mine = ++seq; // any older request still in flight is now stale
   if (![...params.keys()].length) return showEmpty();
   if (state.kind) params.set("kind", state.kind);
   if (state.tag) params.set("tag", state.tag);
   params.set("limit", "120");
-  const mine = ++seq; const t0 = performance.now();
+  const t0 = performance.now();
   $("status").textContent = "Searching…";
   let res, hits;
   try {

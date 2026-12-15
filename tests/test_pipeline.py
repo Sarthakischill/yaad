@@ -213,3 +213,27 @@ def test_unrelated_db_next_to_a_media_folder_does_not_hide_it(tmp_path, encoder)
     lib = Library(tmp_path / "lib" / "library.db")
     index(lib, [root], encoder, progress=lambda _m: None, processes=False)
     assert lib.stats()["files"] == 1
+
+
+def test_reembed_copies_library_onto_another_model(tmp_path, library_dir, encoder):
+    from yaad.reembed import reembed
+
+    class OtherEncoder(type(encoder)):
+        id = "fake-rgb-v2"
+
+    src = build(tmp_path, [library_dir], encoder)
+    out = reembed(src, tmp_path / "db" / "other.db", OtherEncoder(), progress=lambda _m: None)
+    copy = Library(tmp_path / "db" / "other.db")
+    assert out == src.stats()["frames"]
+    assert copy.get_meta("model") == "fake-rgb-v2"
+    assert copy.stats()["photos"] == 3 and copy.stats()["files"] == 4
+    hits = Searcher(copy, OtherEncoder()).search("blue", kind="photo", limit=1)
+    assert Path(hits[0].path).name == "blue_sea.jpg"
+
+
+def test_feedback_and_prompts_options_run(tmp_path, library_dir, encoder):
+    lib = build(tmp_path, [library_dir], encoder)
+    s = Searcher(lib, encoder)
+    plain = s.search("blue", kind="photo", limit=3)
+    tuned = s.search("blue", kind="photo", limit=3, prompts=("{}",), feedback=2)
+    assert Path(plain[0].path).name == Path(tuned[0].path).name == "blue_sea.jpg"

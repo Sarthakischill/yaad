@@ -146,9 +146,24 @@ class Searcher:
     def __len__(self) -> int:
         return len(self.kinds)
 
-    def query_vector(self, query: str) -> np.ndarray:
-        vecs = np.stack([self.encoder.encode_text(p.format(query)) for p in PROMPTS])
+    def query_vector(self, query: str, prompts: tuple[str, ...] | None = None) -> np.ndarray:
+        templates = prompts or PROMPTS
+        vecs = np.stack([self.encoder.encode_text(p.format(query)) for p in templates])
         return unit(vecs.mean(axis=0))
+
+    def _feedback(self, vec: np.ndarray, scores: np.ndarray, k: int, weight: float) -> np.ndarray:
+        """Pseudo-relevance feedback: nudge the query toward its own top-k distinct items."""
+        top, seen = [], set()
+        for row in np.argsort(-scores):
+            media_id = self.ids[row]
+            if media_id in seen:
+                continue
+            seen.add(media_id)
+            top.append(row)
+            if len(top) >= k:
+                break
+        centroid = unit(self.mat[top].mean(axis=0))
+        return unit(vec + weight * centroid)
 
     def similar_vector(self, media_id: str) -> np.ndarray:
         rows = self.ids == media_id
@@ -168,14 +183,25 @@ class Searcher:
         before: str | None = None,
         limit: int = 40,
         min_score: float = -1e9,
+        prompts: tuple[str, ...] | None = None,
+        feedback: int = 0,
+        feedback_weight: float = 0.5,
     ) -> list[Hit]:
+        """Rank the library for a text query (or `like`, an item id).
+
+        `prompts` overrides the query templates, `feedback` > 0 turns on pseudo-relevance
+        feedback over that many top items. Both are experimental and off by default.
+        """
         if not query and not like:
             raise ValueError("give a text query or an item to find similar ones")
         with self._lock:
             if not len(self.mat):
                 return []
-            vec = self.similar_vector(like) if like else self.query_vector(query)
+            vec = self.similar_vector(like) if like else self.query_vector(query, prompts)
             scores = self.mat @ vec
+            if feedback and not like:
+                vec = self._feedback(vec, scores, feedback, feedback_weight)
+                scores = self.mat @ vec
             order = np.argsort(-scores)
             best: dict[str, int] = {}
             for row in order:

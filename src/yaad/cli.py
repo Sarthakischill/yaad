@@ -147,6 +147,21 @@ def cmd_prune(args) -> int:
     return 0
 
 
+def cmd_reembed(args) -> int:
+    from yaad.model import get_encoder
+    from yaad.reembed import reembed
+    from yaad.store import Library
+    from yaad.tags import tag_library
+
+    source = _library(args, readonly=True)
+    encoder = get_encoder(args.to)
+    out = Path(args.out).expanduser()
+    n = reembed(source, out, encoder)
+    tag_library(Library(out), encoder)
+    print(f"Re-encoded {n} frames into {out}")
+    return 0
+
+
 def cmd_stats(args) -> int:
     library = _library(args, readonly=True)
     print(json.dumps(library.stats(), indent=2))
@@ -236,6 +251,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("prune", help="forget files under these folders that were moved or deleted")
     s.add_argument("folders", nargs="+")
     s.set_defaults(func=cmd_prune)
+
+    s = sub.add_parser(
+        "reembed", help="copy this library to another model, re-encoding the stored previews"
+    )
+    s.add_argument("--to", required=True, metavar="MODEL", help="e.g. siglip2-so400m")
+    s.add_argument("--out", required=True, metavar="DB", help="new library file to create")
+    s.set_defaults(func=cmd_reembed)
 
     s = sub.add_parser("stats", help="library summary")
     s.add_argument("--errors", action="store_true", help="list files that failed")
