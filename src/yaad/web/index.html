@@ -45,6 +45,10 @@
            background: rgba(0,0,0,.62); color: #fff; font-variant-numeric: tabular-nums; }
   .said { position: absolute; left: 8px; right: 8px; top: 8px; padding: 4px 7px; border-radius: 6px; font-size: 12px;
           background: rgba(0,0,0,.62); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .divider { grid-column: 1 / -1; color: var(--muted); font-size: 13px; margin: 18px 0 2px;
+             display: flex; align-items: center; gap: 10px; }
+  .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .weak { opacity: .55; } .weak:hover, .weak:focus-visible { opacity: 1; }
   .empty { text-align: center; color: var(--muted); padding: 80px 20px; }
   .empty h2 { color: var(--ink); font-weight: 600; letter-spacing: -.01em; }
   .ideas { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 14px; }
@@ -100,6 +104,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const state = { q: "", kind: "", tag: "", like: "" };
+const STRONG = 1.5; // z-score: clearly above the library's typical similarity
 const IDEAS = ["sunset from a boat", "street food at night", "group photo", "waterfall", "temple", "rainy street", "a menu board", "scooters in traffic"];
 
 function fmt(t) { t = Math.max(0, Math.floor(t)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; }
@@ -138,8 +143,19 @@ async function run() {
   const hits = await res.json();
   if (mine !== seq) return;
   $("empty").hidden = true;
-  $("status").textContent = res.ok ? `${hits.length} results · ${Math.round(performance.now() - t0)} ms` : hits.error;
-  $("grid").replaceChildren(...(res.ok ? hits : []).map(card));
+  if (!res.ok) { $("status").textContent = hits.error; $("grid").replaceChildren(); return; }
+  const strong = hits.filter((h) => h.match !== "visual" || h.score >= STRONG || state.like);
+  const weak = hits.filter((h) => !strong.includes(h));
+  const ms = Math.round(performance.now() - t0);
+  $("status").textContent = strong.length
+    ? `${strong.length} good matches · ${ms} ms`
+    : `No strong matches · showing the closest · ${ms} ms`;
+  const nodes = strong.map(card);
+  if (weak.length) {
+    if (strong.length) nodes.push(el("div", { className: "divider" }, "Weaker matches"));
+    nodes.push(...weak.map((h) => { const c = card(h); if (strong.length) c.classList.add("weak"); return c; }));
+  }
+  $("grid").replaceChildren(...nodes);
 }
 
 function card(h) {

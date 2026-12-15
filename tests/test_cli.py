@@ -84,3 +84,18 @@ def test_cli_offline_model_download_fails_cleanly(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exc:
         cli.main(["--db", str(tmp_path / "l.db"), "index", str(tmp_path / "p")])
     assert "Couldn't download the search model" in str(exc.value)
+
+
+def test_cli_missing_folder_creates_no_library(tmp_path):
+    db = tmp_path / "l.db"
+    with pytest.raises(SystemExit):
+        cli.main(["--db", str(db), "index", str(tmp_path / "nope")])
+    assert not db.exists()
+
+
+def test_cli_index_fails_when_nothing_can_be_read(tmp_path, capsys):
+    root = tmp_path / "broken"
+    root.mkdir()
+    (root / "a.jpg").write_bytes(b"not really a jpeg")
+    assert cli.main(["--db", str(tmp_path / "l.db"), "index", str(root), "--workers", "2"]) == 1
+    assert "1 failed" in capsys.readouterr().out

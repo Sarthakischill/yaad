@@ -28,6 +28,12 @@ $ yaad serve
 yaad is running at http://127.0.0.1:7860
 ```
 
+<p align="center">
+  <img src="docs/screenshot.jpg" alt="yaad's search page showing results for “street food at night”" width="900"><br>
+  <sub>The search page, using public-domain (CC0) photos from Openverse.
+  Recreate it with <a href="docs/demo/fetch_demo.py"><code>docs/demo/fetch_demo.py</code></a>.</sub>
+</p>
+
 ## What it does
 
 - **Describe it, find it.** Searches by meaning, not tags or filenames: *“the chaotic scooter traffic”*,
@@ -93,7 +99,7 @@ yaad search street food --after 2026-12-01 --from Sam
 | `yaad enrich ocr speech` | Read text in images (`[ocr]` extra) and transcribe videos (`[speech]` extra). Safe to interrupt. |
 | `yaad tag` | Recompute automatic categories after editing [`tags.py`](src/yaad/tags.py). |
 | `yaad stats [--errors]` | What's in the library and what failed. |
-| `yaad model --list` | Available models. |
+| `yaad model --list` | Available models: `siglip2` (default), `siglip2-large`, `siglip2-so400m`, `clip`. |
 
 Use `--db path/to/library.db` to keep separate libraries, for example one per trip.
 
@@ -130,8 +136,11 @@ Use `--db path/to/library.db` to keep separate libraries, for example one per tr
 
 Honest notes from testing on a real 5,700-item trip library:
 
-- **It's good, not magic.** On a private benchmark of 40 realistic held-out queries, about half of
-  the top-10 results were relevant (184 of 400, or 46%, with the default settings). Clear scenes such as
+- **It's good, not magic.** We measured it on one private trip library (about 5,700 photos and
+  videos) with 40 realistic held-out queries, counting how many of each query's top 10 results a
+  person judged relevant. Empty slots counted as misses. With the default settings, 184 of the
+  400 slots were relevant (46%); speech queries were scored against an earlier fixed set of
+  transcripts. One library is a small sample, so treat this as a rough guide. Clear scenes such as
   waterfalls, night streets, groups of people and sunsets work well. Small or rare things, vague
   moods, and the difference between similar activities are much weaker.
 - **Videos are searched through still keyframes.** Scenes and objects work. Actions that only show
@@ -146,9 +155,12 @@ Honest notes from testing on a real 5,700-item trip library:
 
 ## Privacy
 
-yaad has no accounts, no telemetry and no network calls after the one-time model download.
-The web page listens on `127.0.0.1` only. It serves your originals to your own browser so videos
-can play, and nothing else can reach it unless you pass `--host`.
+yaad has no accounts, no telemetry and no network calls after the one-time model downloads.
+
+By default the web page listens on `127.0.0.1`, so only your own computer can open it. It serves
+your original files to your browser so videos can play. If you pass `--host 0.0.0.0` (or another
+address), **anyone who can reach your computer on that network can browse and download your
+library**, with no password. Only do that on a network you trust.
 
 ## Performance
 

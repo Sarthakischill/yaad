@@ -37,11 +37,11 @@ def _encoder(args, library=None):
 def cmd_index(args) -> int:
     from yaad.indexer import index
 
-    library = _library(args)
     roots = [Path(p) for p in args.folders]
-    for root in roots:
+    for root in roots:  # check before creating or opening the library
         if not root.expanduser().exists():
             raise SystemExit(f"Not found: {root}")
+    library = _library(args)
     report = index(
         library,
         roots,
@@ -68,6 +68,8 @@ def cmd_index(args) -> int:
         tag_library(library, _encoder(args, library))
     if report.failed:
         print("See failures with: yaad stats --errors")
+    if report.failed and not (report.indexed or report.unchanged or report.duplicates):
+        return 1  # nothing could be read at all
     return 0
 
 
@@ -175,7 +177,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--version", action="version", version=f"yaad {__version__}")
     p.add_argument("--db", help="library file (default: ~/.yaad/library.db)")
-    p.add_argument("--model", help="for a new library: siglip2 (default, multilingual) or clip")
+    p.add_argument(
+        "--model",
+        help="for a new library: siglip2 (default), siglip2-large, siglip2-so400m or clip. "
+        "See `yaad model --list`",
+    )
     sub = p.add_subparsers(dest="command", required=True)
 
     s = sub.add_parser("index", help="add folders of photos and videos to the library")
