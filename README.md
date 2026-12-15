@@ -172,8 +172,9 @@ Honest notes from testing on a real 5,700-item trip library:
   moments, only the default's frame was shown (12 cases); even counting all 12 of the old setup's
   frames as relevant, it would reach at most 32 of 36 and 216 of 360. The four queries about what
   someone *said* were left out (a still image can't show speech); those were checked against
-  transcripts and timestamps instead. An AI reviewer judging the same images agreed with the
-  person on 80% of them, and was stricter about general scenes such as forests and night streets.
+  transcripts and timestamps instead. An AI reviewer judging the same images (plus enlarged
+  crops of signs) agreed with the person on 80% of them, and was stricter about general scenes such
+  as forests and night streets.
 
   Clear scenes such as waterfalls, night streets, groups of people and sunsets work well. Rare
   things, vague moods and the difference between similar activities are weaker. Searches in other
